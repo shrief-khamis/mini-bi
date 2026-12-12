@@ -1,0 +1,55 @@
+# ---------- Rust ----------
+# Build output (workspace root and any member that builds on its own)
+target/
+**/*.rs.bk
+# Coverage and profiling output
+*.profraw
+*.profdata
+lcov.info
+
+# Cargo.lock is committed: miniBI is an application, so the lockfile pins the exact build.
+
+# ---------- Tauri ----------
+# Regenerated on every build
+**/src-tauri/gen/schemas/
+
+# ---------- Node / Angular ----------
+node_modules/
+.angular/
+dist/
+out-tsc/
+coverage/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- Environment and secrets ----------
+.env
+.env.*
+!.env.example
+
+# ---------- Editors and IDEs ----------
+.vscode/
+.idea/
+.history/
+*.swp
+*.swo
+*~
+
+# ---------- OS ----------
+.DS_Store
+.AppleDouble
+._*
+Thumbs.db
+Desktop.ini
+
+# ---------- Logs and temp ----------
+*.log
+*.tmp
+tmp/
+
+# ---------- AI ----------
+.agents-plans/
+graphify-out/

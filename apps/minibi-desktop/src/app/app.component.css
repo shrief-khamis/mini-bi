@@ -1,0 +1,5 @@
+/* The root host fills the window so the welcome screen can pin its footer to the bottom. */
+:host {
+  display: block;
+  height: 100%;
+}

@@ -1,0 +1,67 @@
+<header class="top-bar">
+  <span class="app-name">miniBI</span>
+  <div class="top-bar-actions">
+    <button type="button" class="icon-button" aria-label="Help" title="Help">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.2" />
+        <path
+          d="M6.2 6.2a1.8 1.8 0 1 1 2.6 1.6c-.5.3-.8.6-.8 1.2v.4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.2"
+          stroke-linecap="round"
+        />
+        <circle cx="8" cy="11.4" r=".75" fill="currentColor" />
+      </svg>
+    </button>
+    <button type="button" class="icon-button" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path
+          d="M8 1.5l1.2 1.6 2-.3.4 2 1.8 1-.9 1.8.9 1.8-1.8 1-.4 2-2-.3L8 14.5l-1.2-1.6-2 .3-.4-2-1.8-1 .9-1.8-.9-1.8 1.8-1 .4-2 2 .3z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.2"
+          stroke-linejoin="round"
+        />
+        <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main class="content">
+  <section class="column" aria-labelledby="start-heading">
+    <h2 id="start-heading">Start</h2>
+    <ul class="actions">
+      <li>
+        <button type="button" class="action action-primary">
+          <span>Open data file…</span>
+          <kbd class="shortcut">⌘O</kbd>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="action">
+          <span>Open dashboard…</span>
+          <kbd class="shortcut">⇧⌘O</kbd>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="action">
+          <span>Try a sample dataset</span>
+        </button>
+      </li>
+    </ul>
+    <div class="drop-box">Drop a CSV or Parquet file here</div>
+  </section>
+
+  <section class="column" aria-labelledby="recent-heading">
+    <h2 id="recent-heading">Recent</h2>
+    <p class="empty-title">No recent files yet.</p>
+    <p class="muted">Files and dashboards you open will appear here.</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>Supported: CSV, Parquet</span>
+  <span>v0.1.0</span>
+</footer>
