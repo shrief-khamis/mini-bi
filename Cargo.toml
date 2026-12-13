@@ -7,9 +7,20 @@ members = [
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+missing_docs = "warn"
 
 [workspace.lints.clippy]
 unwrap_used = "warn"
 expect_used = "warn"
 dbg_macro = "warn"
 todo = "warn"
+
+# Release settings for the desktop app, which is the only binary in the workspace.
+# Profiles only take effect in the root manifest, so they live here rather than in src-tauri.
+# See https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

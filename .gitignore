@@ -53,3 +53,4 @@ tmp/
 # ---------- AI ----------
 .agents-plans/
 graphify-out/
+docs/vendor/
