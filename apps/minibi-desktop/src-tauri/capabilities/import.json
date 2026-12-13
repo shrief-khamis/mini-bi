@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "import",
+  "description": "Capability for the import data window",
+  "windows": ["import"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "core:window:allow-close"
+  ]
+}

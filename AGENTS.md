@@ -40,7 +40,7 @@ This repo uses [graphify](https://github.com/Graphify-Labs/graphify), a code kno
 
 ## Tauri documentation
  
-The full Tauri v2 documentation is saved locally at `docs/vendor/tauri/llms-full.txt`. It is gitignored, so search tools that respect `.gitignore` will skip it: always search it by its explicit path.
+The full Tauri v2 documentation is saved locally at `docs/vendor/tauri-llms`. It is gitignored, so search tools that respect `.gitignore` will skip it: always search it by its explicit path.
  
 - For any Tauri question (APIs, configuration, plugins, permissions and capabilities), search this file before relying on memory. Tauri v2 differs substantially from v1, and v1 patterns are wrong here.
 - The file is large (over 2 MB). Never read it whole: search it for the specific API, config key, or plugin name, then read only the matching sections.
