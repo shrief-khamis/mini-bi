@@ -33,6 +33,24 @@ th {
   font-weight: 600;
 }
 
+/* Column type shown in small muted text under the column name. */
+th .name,
+th .type {
+  display: block;
+}
+
+th .type {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* Null cells are marked so they cannot be mistaken for the text "null". */
+td.null {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
 tbody tr:hover {
   background: var(--color-hover);
 }

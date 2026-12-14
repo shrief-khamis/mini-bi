@@ -3,7 +3,10 @@
     <thead>
       <tr>
         @for (header of data().headers; track $index) {
-          <th scope="col">{{ header }}</th>
+          <th scope="col">
+            <span class="name">{{ header.name }}</span>
+            <span class="type">{{ header.dataType }}</span>
+          </th>
         }
       </tr>
     </thead>
@@ -11,7 +14,11 @@
       @for (row of data().rows; track $index) {
         <tr>
           @for (cell of row; track $index) {
-            <td>{{ cell }}</td>
+            @if (cell === null) {
+              <td class="null">null</td>
+            } @else {
+              <td>{{ cell }}</td>
+            }
           }
         </tr>
       }

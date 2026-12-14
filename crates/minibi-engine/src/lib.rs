@@ -3,12 +3,15 @@
 //! This crate holds all of miniBI's data logic and has no UI dependencies.
 
 mod error;
+mod infer;
 mod source;
 mod table;
+mod types;
 
 pub use error::EngineError;
 pub use source::SourceSpec;
-pub use table::{Column, Preview, Table};
+pub use table::{Column, Preview, PreviewColumn, Table};
+pub use types::{ColumnData, DataType};
 
 /// Number of data rows read for an import preview.
 pub const PREVIEW_ROW_LIMIT: usize = 100;
@@ -16,7 +19,8 @@ pub const PREVIEW_ROW_LIMIT: usize = 100;
 /// Reads the header and up to `max_rows` data rows of a source.
 ///
 /// Stops reading after `max_rows + 1` rows; it never reads the whole source.
-/// Every value is returned as text, and an empty cell is an empty string.
+/// Each column's type is inferred from the rows read (see [`DataType`]), and
+/// its values are returned formatted as text. An empty cell is null (`None`).
 ///
 /// # Errors
 ///
@@ -29,14 +33,17 @@ pub const PREVIEW_ROW_LIMIT: usize = 100;
 /// # Examples
 ///
 /// ```
-/// use minibi_engine::{preview, SourceSpec};
+/// use minibi_engine::{preview, DataType, SourceSpec};
 ///
 /// let path = std::env::temp_dir().join("minibi_preview_doctest.csv");
-/// std::fs::write(&path, "id,city\n1,Cairo\n2,Giza\n3,Aswan\n").unwrap();
+/// std::fs::write(&path, "id,city\n1,Cairo\n2,\n3,Aswan\n").unwrap();
 ///
 /// let spec = SourceSpec::from_path(&path).unwrap();
 /// let result = preview(&spec, 2).unwrap();
-/// assert_eq!(result.table.columns[1].values, ["Cairo", "Giza"]);
+/// assert_eq!(result.columns[0].data_type, DataType::Integer);
+/// assert_eq!(result.columns[0].values, [Some("1".into()), Some("2".into())]);
+/// assert_eq!(result.columns[1].data_type, DataType::Text);
+/// assert_eq!(result.columns[1].values, [Some("Cairo".into()), None]);
 /// assert!(result.truncated);
 /// # std::fs::remove_file(&path).unwrap();
 /// ```

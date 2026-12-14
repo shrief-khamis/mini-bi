@@ -8,6 +8,7 @@ use std::io::{BufReader, ErrorKind as IoErrorKind, Read};
 use std::path::Path;
 
 use crate::error::EngineError;
+use crate::infer::infer_column;
 use crate::table::{Column, Preview, Table};
 
 /// Byte order mark that some tools (notably Excel) put at the start of UTF-8 files.
@@ -46,7 +47,7 @@ impl ReadError {
     }
 }
 
-/// Opens `path` and reads its header and up to `max_rows` data rows.
+/// Opens `path` and reads its header and up to `max_rows` data rows, inferring column types.
 pub(crate) fn preview_file(path: &Path, max_rows: usize) -> Result<Preview, EngineError> {
     let file = File::open(path).map_err(|source| {
         if source.kind() == IoErrorKind::NotFound {
@@ -60,14 +61,19 @@ pub(crate) fn preview_file(path: &Path, max_rows: usize) -> Result<Preview, Engi
             }
         }
     })?;
-    read_preview(BufReader::new(file), max_rows).map_err(|e| e.into_engine_error(path))
+    let (table, truncated) =
+        read_table(BufReader::new(file), max_rows).map_err(|e| e.into_engine_error(path))?;
+    Ok(Preview::new(&table, truncated))
 }
 
 /// Reads the header and up to `max_rows` data rows from comma-separated UTF-8 input.
 ///
+/// Returns the table, with each column's type inferred from the rows read, and
+/// whether the input has more rows. An empty cell is null.
+///
 /// Reads at most one record past `max_rows`, to find out whether there are more.
 /// Rows with a different number of fields than the header are an error.
-pub(crate) fn read_preview<R: Read>(input: R, max_rows: usize) -> Result<Preview, ReadError> {
+pub(crate) fn read_table<R: Read>(input: R, max_rows: usize) -> Result<(Table, bool), ReadError> {
     let mut reader = ::csv::ReaderBuilder::new()
         .delimiter(b',')
         .has_headers(true)
@@ -78,22 +84,27 @@ pub(crate) fn read_preview<R: Read>(input: R, max_rows: usize) -> Result<Preview
     if headers.is_empty() {
         return Err(ReadError::Empty);
     }
-    let mut columns: Vec<Column> = headers
+    let names: Vec<String> = headers
         .iter()
         .enumerate()
-        .map(|(i, name)| Column {
-            name: if i == 0 { name.trim_start_matches(BOM) } else { name }.to_owned(),
-            values: Vec::new(),
+        .map(|(i, name)| {
+            if i == 0 {
+                name.trim_start_matches(BOM)
+            } else {
+                name
+            }
+            .to_owned()
         })
         .collect();
+    let mut raw: Vec<Vec<Option<String>>> = vec![Vec::new(); names.len()];
 
     let mut records = reader.records();
     let mut rows = 0;
     while rows < max_rows {
         let Some(record) = records.next() else { break };
         let record = record.map_err(ReadError::Csv)?;
-        for (column, value) in columns.iter_mut().zip(record.iter()) {
-            column.values.push(value.to_owned());
+        for (cells, value) in raw.iter_mut().zip(record.iter()) {
+            cells.push((!value.is_empty()).then(|| value.to_owned()));
         }
         rows += 1;
     }
@@ -107,60 +118,113 @@ pub(crate) fn read_preview<R: Read>(input: R, max_rows: usize) -> Result<Preview
         None => false,
     };
 
-    Ok(Preview {
-        table: Table { columns },
-        truncated,
-    })
+    let columns = names
+        .into_iter()
+        .zip(raw)
+        .map(|(name, cells)| Column {
+            name,
+            data: infer_column(cells),
+        })
+        .collect();
+    Ok((Table { columns }, truncated))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{ColumnData, DataType};
 
-    fn read(input: &str, max_rows: usize) -> Result<Preview, EngineError> {
-        read_preview(input.as_bytes(), max_rows).map_err(|e| e.into_engine_error(Path::new("t.csv")))
+    fn read(input: &str, max_rows: usize) -> Result<(Table, bool), EngineError> {
+        read_table(input.as_bytes(), max_rows).map_err(|e| e.into_engine_error(Path::new("t.csv")))
     }
 
-    fn names(p: &Preview) -> Vec<&str> {
-        p.table.columns.iter().map(|c| c.name.as_str()).collect()
+    fn names(t: &Table) -> Vec<&str> {
+        t.columns.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    fn types(t: &Table) -> Vec<DataType> {
+        t.columns.iter().map(|c| c.data.data_type()).collect()
+    }
+
+    fn text(values: &[Option<&str>]) -> ColumnData {
+        ColumnData::Text(values.iter().map(|v| v.map(str::to_owned)).collect())
     }
 
     #[test]
     fn reads_header_and_rows() {
-        let p = read("id,city\n1,Cairo\n2,\n", 10).unwrap();
-        assert_eq!(names(&p), ["id", "city"]);
-        assert_eq!(p.table.columns[0].values, ["1", "2"]);
-        assert_eq!(p.table.columns[1].values, ["Cairo", ""]);
-        assert!(!p.truncated);
+        let (t, truncated) = read("id,city\n1,Cairo\n2,\n", 10).unwrap();
+        assert_eq!(names(&t), ["id", "city"]);
+        assert_eq!(
+            t.columns[0].data,
+            ColumnData::Integer(vec![Some(1), Some(2)])
+        );
+        assert_eq!(t.columns[1].data, text(&[Some("Cairo"), None]));
+        assert!(!truncated);
     }
 
     #[test]
-    fn header_only_gives_empty_columns() {
-        let p = read("id,city\n", 10).unwrap();
-        assert_eq!(names(&p), ["id", "city"]);
-        assert_eq!(p.table.row_count(), 0);
-        assert!(!p.truncated);
+    fn infers_each_column_type() {
+        let (t, _) = read("b,i,f,s\ntrue,1,1.5,x\nFALSE,-2,3,y\n", 10).unwrap();
+        assert_eq!(
+            types(&t),
+            [
+                DataType::Boolean,
+                DataType::Integer,
+                DataType::Float,
+                DataType::Text
+            ]
+        );
+        assert_eq!(
+            t.columns[2].data,
+            ColumnData::Float(vec![Some(1.5), Some(3.0)])
+        );
+    }
+
+    #[test]
+    fn whitespace_cell_is_text_not_null() {
+        let (t, _) = read("a\n1\n  \n", 10).unwrap();
+        assert_eq!(t.columns[0].data, text(&[Some("1"), Some("  ")]));
+    }
+
+    #[test]
+    fn header_only_gives_empty_text_columns() {
+        let (t, truncated) = read("id,city\n", 10).unwrap();
+        assert_eq!(names(&t), ["id", "city"]);
+        assert_eq!(types(&t), [DataType::Text, DataType::Text]);
+        assert_eq!(t.row_count(), 0);
+        assert!(!truncated);
     }
 
     #[test]
     fn exactly_max_rows_is_not_truncated() {
-        let p = read("a\n1\n2\n", 2).unwrap();
-        assert_eq!(p.table.row_count(), 2);
-        assert!(!p.truncated);
+        let (t, truncated) = read("a\n1\n2\n", 2).unwrap();
+        assert_eq!(t.row_count(), 2);
+        assert!(!truncated);
     }
 
     #[test]
     fn more_than_max_rows_is_truncated() {
-        let p = read("a\n1\n2\n3\n4\n", 2).unwrap();
-        assert_eq!(p.table.columns[0].values, ["1", "2"]);
-        assert!(p.truncated);
+        let (t, truncated) = read("a\n1\n2\n3\n4\n", 2).unwrap();
+        assert_eq!(
+            t.columns[0].data,
+            ColumnData::Integer(vec![Some(1), Some(2)])
+        );
+        assert!(truncated);
+    }
+
+    #[test]
+    fn type_is_inferred_from_rows_read_only() {
+        // Row 3 is text but lies past max_rows, so it does not affect the type.
+        let (t, truncated) = read("a\n1\n2\nx\n", 2).unwrap();
+        assert_eq!(types(&t), [DataType::Integer]);
+        assert!(truncated);
     }
 
     #[test]
     fn rows_past_the_lookahead_are_not_read() {
         // Row 4 is malformed but lies beyond max_rows + 1, so it is never parsed.
-        let p = read("a\n1\n2\n3\n4,extra\n", 2).unwrap();
-        assert!(p.truncated);
+        let (_, truncated) = read("a\n1\n2\n3\n4,extra\n", 2).unwrap();
+        assert!(truncated);
     }
 
     #[test]
@@ -180,7 +244,7 @@ mod tests {
     #[test]
     fn invalid_utf8_is_reported() {
         let input: &[u8] = b"a\n\xff\n";
-        let err = read_preview(input, 10)
+        let err = read_table(input, 10)
             .map_err(|e| e.into_engine_error(Path::new("t.csv")))
             .unwrap_err();
         assert!(
@@ -191,15 +255,15 @@ mod tests {
 
     #[test]
     fn quoted_fields_keep_commas_and_newlines() {
-        let p = read("name,note\n\"Doe, J\",\"two\nlines\"\n", 10).unwrap();
-        assert_eq!(p.table.columns[0].values, ["Doe, J"]);
-        assert_eq!(p.table.columns[1].values, ["two\nlines"]);
+        let (t, _) = read("name,note\n\"Doe, J\",\"two\nlines\"\n", 10).unwrap();
+        assert_eq!(t.columns[0].data, text(&[Some("Doe, J")]));
+        assert_eq!(t.columns[1].data, text(&[Some("two\nlines")]));
     }
 
     #[test]
     fn bom_is_stripped_from_first_header() {
-        let p = read("\u{feff}id,city\n1,Cairo\n", 10).unwrap();
-        assert_eq!(names(&p), ["id", "city"]);
+        let (t, _) = read("\u{feff}id,city\n1,Cairo\n", 10).unwrap();
+        assert_eq!(names(&t), ["id", "city"]);
     }
 
     #[test]
@@ -211,9 +275,28 @@ mod tests {
     #[test]
     fn reads_fixture_file() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.csv");
+        let (t, truncated) = read_table(File::open(&path).unwrap(), 100).unwrap();
+        assert_eq!(names(&t), ["id", "name", "amount"]);
+        assert_eq!(
+            types(&t),
+            [DataType::Integer, DataType::Text, DataType::Float]
+        );
+        assert_eq!(
+            t.columns[2].data,
+            ColumnData::Float(vec![Some(10.5), None, Some(7.0)])
+        );
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn preview_file_formats_fixture() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.csv");
         let p = preview_file(&path, 100).unwrap();
-        assert_eq!(names(&p), ["id", "name", "amount"]);
-        assert_eq!(p.table.row_count(), 3);
+        assert_eq!(p.columns[2].data_type, DataType::Float);
+        assert_eq!(
+            p.columns[2].values,
+            [Some("10.5".to_owned()), None, Some("7".to_owned())]
+        );
         assert!(!p.truncated);
     }
 }

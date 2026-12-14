@@ -34,14 +34,14 @@ export class ImportService {
   /** Message for the last failed attempt, or `null`. */
   readonly error = this.errorState.asReadonly();
 
-  /** The preview as header plus rows, for rendering as a table. */
+  /** The preview as typed headers plus rows, for rendering as a table. Null cells stay `null`. */
   readonly previewRows = computed<PreviewRows>(() => {
-    const columns = this.previewState()?.table.columns ?? [];
+    const columns = this.previewState()?.columns ?? [];
     const rowCount = columns[0]?.values.length ?? 0;
     return {
-      headers: columns.map((column) => column.name),
+      headers: columns.map(({ name, dataType }) => ({ name, dataType })),
       rows: Array.from({ length: rowCount }, (_, row) =>
-        columns.map((column) => column.values[row] ?? ""),
+        columns.map((column) => column.values[row] ?? null),
       ),
     };
   });

@@ -110,7 +110,7 @@ Follow [Conventional Commits](https://www.conventionalcommits.org):
 - **type:** `feat` (new behaviour), `fix` (bug fix), `refactor` (no behaviour change), `perf`, `test`, `docs`, `build` (manifests, dependencies, build config), `ci`, `chore` (anything else).
 - **scope:** the part of the repo affected: `engine`, `desktop` (Tauri shell), `ui` (Angular frontend), `workspace` (root config). A single change that spans several parts lists them comma-separated (`feat(engine,desktop,ui): ...`). Omit the scope if the change touches everything.
 - **subject:** imperative mood ("add", not "added"), lowercase, no trailing period, at most 72 characters including the prefix.
-- **body:** optional, separated from the subject by a blank line. Write it as a bulleted list (`- ` per item), one point per bullet: what changed in behaviour, why, and anything a future reader needs to know. Describe changes, not files. Wrap at 72 characters, indenting continuation lines by two spaces.
+- **body:** optional, separated from the subject by a blank line. Write it as a bulleted list (`- ` per item), one point per bullet: what changed in behaviour, why, and anything a future reader needs to know. Describe changes, not files. Don't include quotes/quotation marks or ticks in the message. Wrap at 72 characters, indenting continuation lines by two spaces. Don't add a footer line suggesting claude as the co-author!
  
 Example:
  

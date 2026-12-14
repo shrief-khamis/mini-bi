@@ -2,20 +2,24 @@
 // pulls all of zod (about 440 kB) into the bundle.
 import * as z from "zod";
 
-/** One named column of a preview, values in row order. Mirrors the engine's `Column`. */
-export const ColumnSchema = z.object({
+/** Type of a column, as inferred by the engine. Mirrors the engine's `DataType`. */
+export const DataTypeSchema = z.enum(["boolean", "integer", "float", "text"]);
+
+/**
+ * One column of a preview. Mirrors the engine's `PreviewColumn`.
+ *
+ * `values` are in row order and already formatted as text by the engine;
+ * `null` is a null value (an empty cell).
+ */
+export const PreviewColumnSchema = z.object({
   name: z.string(),
-  values: z.array(z.string()),
+  dataType: DataTypeSchema,
+  values: z.array(z.string().nullable()),
 });
 
-/** A table stored column by column. Mirrors the engine's `Table`. */
-export const TableSchema = z.object({
-  columns: z.array(ColumnSchema),
-});
-
-/** Success payload of the `preview_file` command. */
+/** Success payload of the `preview_file` command. Mirrors the engine's `Preview`. */
 export const PreviewSchema = z.object({
-  table: TableSchema,
+  columns: z.array(PreviewColumnSchema),
   /** `true` if the file has more rows than were returned. */
   truncated: z.boolean(),
 });
@@ -36,8 +40,10 @@ export const CommandErrorSchema = z.object({
   message: z.string(),
 });
 
+/** Type of a column. */
+export type DataType = z.infer<typeof DataTypeSchema>;
 /** A column of a preview. */
-export type Column = z.infer<typeof ColumnSchema>;
+export type PreviewColumn = z.infer<typeof PreviewColumnSchema>;
 /** Header and first rows of a file, as returned by `preview_file`. */
 export type Preview = z.infer<typeof PreviewSchema>;
 /** Error returned by a command. */
@@ -48,8 +54,14 @@ export type PreviewResult =
   | { ok: true; preview: Preview }
   | { ok: false; message: string };
 
-/** A preview laid out row by row, ready to render as an HTML table. */
+/** Header cell of a preview table: the column name and its type. */
+export interface PreviewHeader {
+  name: string;
+  dataType: DataType;
+}
+
+/** A preview laid out row by row, ready to render as an HTML table. `null` is a null cell. */
 export interface PreviewRows {
-  headers: string[];
-  rows: string[][];
+  headers: PreviewHeader[];
+  rows: (string | null)[][];
 }
