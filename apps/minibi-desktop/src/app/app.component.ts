@@ -1,10 +1,10 @@
 import { Component } from "@angular/core";
-import { WelcomeComponent } from "./welcome/welcome.component";
+import { RouterOutlet } from "@angular/router";
 
-/** Root shell of the miniBI desktop app. For now it only hosts the welcome screen. */
+/** Root of the miniBI desktop app. Shows the route of the current window (see `app.routes.ts`). */
 @Component({
   selector: "app-root",
-  imports: [WelcomeComponent],
+  imports: [RouterOutlet],
   templateUrl: "./app.component.html",
   styleUrl: "./app.component.css",
 })

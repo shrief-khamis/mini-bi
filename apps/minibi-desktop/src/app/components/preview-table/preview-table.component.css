@@ -1,0 +1,38 @@
+/* The table scrolls inside its own box, in both directions, so wide files never stretch the window. */
+:host {
+  display: block;
+  min-height: 0;
+}
+
+.scroll {
+  height: 100%;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+th,
+td {
+  padding: 4px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Sticky header keeps column names visible while scrolling rows. */
+th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
+tbody tr:hover {
+  background: var(--color-hover);
+}

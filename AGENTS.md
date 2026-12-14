@@ -20,6 +20,16 @@ apps/minibi-desktop/src-tauri/     Rust shell crate for the desktop app
 - **The Tauri shell is a thin adapter.** Commands convert arguments, call the engine, and convert results and errors for the frontend. If a command needs more than a few lines of logic, that logic belongs in the engine.
 - **Only aggregated results cross the IPC boundary**, never full raw tables.
 
+### Frontend structure
+
+The Angular app in `apps/minibi-desktop/src/app/` has three layers:
+
+- **`models/`**: zod schemas and the types inferred from them, plus any other type shared across the app. Every IPC payload has a schema here and is validated with it before use.
+- **`services/`**: all logic. IPC calls, Tauri APIs (windows, dialogs, events), state held in signals, and reshaping data for display.
+- **`components/`**: UI only. A component renders service state and calls service methods. It declares no types, reshapes no data, and never calls `invoke` or other Tauri APIs directly.
+
+Dependencies point one way: components use services and models, services use models, and models use nothing else in the app.
+
 ## Workflow
 
 - **Do not start implementing until the plan is agreed.** For any non-trivial change, propose the approach first and wait for confirmation.

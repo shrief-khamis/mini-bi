@@ -1,0 +1,29 @@
+@if (importer.step() === "pick") {
+  <div
+    class="drop-area"
+    [class.dragging]="importer.dragging()"
+    [attr.aria-busy]="importer.loading()"
+    role="button"
+    tabindex="0"
+    (click)="importer.pickFile()"
+    (keydown.enter)="importer.pickFile()"
+    (keydown.space)="$event.preventDefault(); importer.pickFile()"
+  >
+    @if (importer.loading()) {
+      <p>Reading file…</p>
+    } @else {
+      <p>Drag and drop or click to open a file</p>
+    }
+    @if (importer.error(); as error) {
+      <p class="error" role="alert">{{ error }}</p>
+    }
+  </div>
+} @else {
+  <div class="preview">
+    <app-preview-table [data]="importer.previewRows()" />
+    <div class="preview-footer">
+      <span class="muted">{{ importer.summary() }}</span>
+      <button type="button" class="primary" (click)="importer.close()">OK</button>
+    </div>
+  </div>
+}

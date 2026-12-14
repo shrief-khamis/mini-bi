@@ -103,14 +103,6 @@ button:focus-visible {
   border-radius: 3px;
 }
 
-.drop-box {
-  padding: 28px 16px;
-  border: 1.5px dashed var(--color-border);
-  border-radius: 6px;
-  text-align: center;
-  color: var(--color-text-muted);
-}
-
 p {
   margin: 0 0 4px;
 }

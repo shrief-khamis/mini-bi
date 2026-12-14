@@ -34,8 +34,8 @@
     <h2 id="start-heading">Start</h2>
     <ul class="actions">
       <li>
-        <button type="button" class="action action-primary">
-          <span>Open data file…</span>
+        <button type="button" class="action action-primary" (click)="importWindow.openImportWindow()">
+          <span>Import data from file…</span>
           <kbd class="shortcut">⌘O</kbd>
         </button>
       </li>
@@ -51,7 +51,6 @@
         </button>
       </li>
     </ul>
-    <div class="drop-box">Drop a CSV or Parquet file here</div>
   </section>
 
   <section class="column" aria-labelledby="recent-heading">
@@ -62,6 +61,6 @@
 </main>
 
 <footer class="footer">
-  <span>Supported: CSV, Parquet</span>
+  <span>Supported: CSV</span>
   <span>v0.1.0</span>
 </footer>
