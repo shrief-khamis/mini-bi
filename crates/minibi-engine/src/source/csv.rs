@@ -133,6 +133,7 @@ pub(crate) fn read_table<R: Read>(input: R, max_rows: usize) -> Result<(Table, b
 mod tests {
     use super::*;
     use crate::types::{ColumnData, DataType};
+    use chrono::NaiveDate;
 
     fn read(input: &str, max_rows: usize) -> Result<(Table, bool), EngineError> {
         read_table(input.as_bytes(), max_rows).map_err(|e| e.into_engine_error(Path::new("t.csv")))
@@ -177,6 +178,21 @@ mod tests {
         assert_eq!(
             t.columns[2].data,
             ColumnData::Float(vec![Some(1.5), Some(3.0)])
+        );
+    }
+
+    #[test]
+    fn reads_date_and_timestamp_columns() {
+        let (t, _) = read("day,at\n2024-01-31,2024-01-31T10:20:30Z\n2024-02-29,\n", 10).unwrap();
+        let january = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
+        let february = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+        assert_eq!(
+            t.columns[0].data,
+            ColumnData::Date(vec![Some(january), Some(february)])
+        );
+        assert_eq!(
+            t.columns[1].data,
+            ColumnData::Timestamp(vec![january.and_hms_opt(10, 20, 30), None])
         );
     }
 

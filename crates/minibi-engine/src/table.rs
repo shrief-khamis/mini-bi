@@ -97,9 +97,11 @@ impl Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
 
     #[test]
     fn preview_serializes_to_contract_shape() {
+        let day = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
         let table = Table {
             columns: vec![
                 Column {
@@ -118,6 +120,14 @@ mod tests {
                     name: "active".into(),
                     data: ColumnData::Boolean(vec![Some(true), Some(false)]),
                 },
+                Column {
+                    name: "day".into(),
+                    data: ColumnData::Date(vec![Some(day), None]),
+                },
+                Column {
+                    name: "at".into(),
+                    data: ColumnData::Timestamp(vec![day.and_hms_opt(10, 20, 30), None]),
+                },
             ],
         };
         let json = serde_json::to_value(Preview::new(&table, false)).unwrap();
@@ -128,7 +138,9 @@ mod tests {
                     { "name": "id", "dataType": "integer", "values": ["1", "2"] },
                     { "name": "amount", "dataType": "float", "values": ["10.5", null] },
                     { "name": "city", "dataType": "text", "values": ["Cairo", null] },
-                    { "name": "active", "dataType": "boolean", "values": ["true", "false"] }
+                    { "name": "active", "dataType": "boolean", "values": ["true", "false"] },
+                    { "name": "day", "dataType": "date", "values": ["2024-01-31", null] },
+                    { "name": "at", "dataType": "timestamp", "values": ["2024-01-31 10:20:30", null] }
                 ],
                 "truncated": false
             })

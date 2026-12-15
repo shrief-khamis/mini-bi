@@ -77,7 +77,10 @@ mod tests {
         for (err, kind) in cases {
             let message = err.to_string();
             let json = serde_json::to_value(CommandError::from(err)).unwrap();
-            assert_eq!(json, serde_json::json!({ "kind": kind, "message": message }));
+            assert_eq!(
+                json,
+                serde_json::json!({ "kind": kind, "message": message })
+            );
         }
     }
 }

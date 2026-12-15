@@ -3,7 +3,14 @@
 import * as z from "zod";
 
 /** Type of a column, as inferred by the engine. Mirrors the engine's `DataType`. */
-export const DataTypeSchema = z.enum(["boolean", "integer", "float", "text"]);
+export const DataTypeSchema = z.enum([
+  "boolean",
+  "integer",
+  "float",
+  "date",
+  "timestamp",
+  "text",
+]);
 
 /**
  * One column of a preview. Mirrors the engine's `PreviewColumn`.

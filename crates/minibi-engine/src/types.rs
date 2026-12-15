@@ -4,11 +4,13 @@
 //! Values are parsed exactly as written: nothing is trimmed, so `" 1"` is not
 //! an integer. An empty cell is null, which is stored as [`None`].
 
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 
 /// The type of a column's values.
 ///
-/// Serialized in camelCase (`"boolean"`, `"integer"`, `"float"`, `"text"`).
+/// Serialized in camelCase (`"boolean"`, `"integer"`, `"float"`, `"date"`,
+/// `"timestamp"`, `"text"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataType {
@@ -18,6 +20,13 @@ pub enum DataType {
     Integer,
     /// A finite 64-bit floating-point number.
     Float,
+    /// A calendar date, without a time.
+    Date,
+    /// A date and time of day, without a time zone.
+    ///
+    /// Values written with a zero UTC offset (such as `Z`) keep their UTC clock
+    /// reading. The column does not record that they were UTC.
+    Timestamp,
     /// Any text.
     Text,
 }
@@ -34,6 +43,11 @@ pub enum ColumnData {
     Integer(Vec<Option<i64>>),
     /// Floating-point values.
     Float(Vec<Option<f64>>),
+    /// Calendar dates.
+    Date(Vec<Option<NaiveDate>>),
+    /// Dates with a time of day, without a time zone. See
+    /// [`DataType::Timestamp`] for how UTC values are stored.
+    Timestamp(Vec<Option<NaiveDateTime>>),
     /// Text values.
     Text(Vec<Option<String>>),
 }
@@ -54,6 +68,8 @@ impl ColumnData {
             Self::Boolean(_) => DataType::Boolean,
             Self::Integer(_) => DataType::Integer,
             Self::Float(_) => DataType::Float,
+            Self::Date(_) => DataType::Date,
+            Self::Timestamp(_) => DataType::Timestamp,
             Self::Text(_) => DataType::Text,
         }
     }
@@ -73,6 +89,8 @@ impl ColumnData {
             Self::Boolean(v) => v.len(),
             Self::Integer(v) => v.len(),
             Self::Float(v) => v.len(),
+            Self::Date(v) => v.len(),
+            Self::Timestamp(v) => v.len(),
             Self::Text(v) => v.len(),
         }
     }
@@ -95,7 +113,9 @@ impl ColumnData {
     /// The values formatted as text for display, nulls kept as `None`.
     ///
     /// Booleans are `"true"` or `"false"`, numbers use Rust's `Display`
-    /// (so `7.0` is `"7"`), and text is unchanged.
+    /// (so `7.0` is `"7"`), and text is unchanged. Dates look like
+    /// `"2024-01-31"` and timestamps like `"2024-01-31 10:20:30"`, followed by
+    /// a fraction of 3, 6 or 9 digits if it is not zero.
     ///
     /// # Examples
     ///
@@ -117,6 +137,8 @@ impl ColumnData {
             Self::Boolean(v) => format(v),
             Self::Integer(v) => format(v),
             Self::Float(v) => format(v),
+            Self::Date(v) => format(v),
+            Self::Timestamp(v) => format(v),
             Self::Text(v) => v.clone(),
         }
     }
@@ -160,6 +182,89 @@ pub(crate) fn parse_float(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|f| f.is_finite())
 }
 
+/// Parses a date written exactly as `YYYY-MM-DD`. Impossible dates such as
+/// `2024-02-30` are rejected.
+pub(crate) fn parse_date(s: &str) -> Option<NaiveDate> {
+    date_from_bytes(s.as_bytes())
+}
+
+/// Parses a timestamp without a UTC offset, or a bare date as its midnight.
+///
+/// A timestamp is a date as in [`parse_date`], one `T` or space, and a time
+/// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.f` with 1 to 9 fraction digits.
+pub(crate) fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
+    match parse_date(s) {
+        Some(date) => Some(date.and_time(NaiveTime::MIN)),
+        None => date_time_from_bytes(s.as_bytes()),
+    }
+}
+
+/// Parses a timestamp directly followed by a zero UTC offset: `Z`, `+00:00` or
+/// `+00`. The result is the UTC clock reading.
+///
+/// Other offsets are rejected, and so are bare dates and timestamps without an
+/// offset: they can't be compared safely with UTC values.
+pub(crate) fn parse_utc_timestamp(s: &str) -> Option<NaiveDateTime> {
+    let unzoned = ["Z", "+00:00", "+00"]
+        .iter()
+        .find_map(|offset| s.strip_suffix(offset))?;
+    date_time_from_bytes(unzoned.as_bytes())
+}
+
+/// Reads `YYYY-MM-DD`.
+///
+/// The format is checked here rather than by chrono, whose parsers also accept
+/// padding, signs and single-digit months.
+fn date_from_bytes(bytes: &[u8]) -> Option<NaiveDate> {
+    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *bytes else {
+        return None;
+    };
+    let year = i32::try_from(number(&[y1, y2, y3, y4])?).ok()?;
+    NaiveDate::from_ymd_opt(year, number(&[m1, m2])?, number(&[d1, d2])?)
+}
+
+/// Reads a date, one `T` or space, and a time.
+fn date_time_from_bytes(bytes: &[u8]) -> Option<NaiveDateTime> {
+    let (date, rest) = bytes.split_at_checked(10)?;
+    let [b'T' | b' ', time @ ..] = rest else {
+        return None;
+    };
+    Some(date_from_bytes(date)?.and_time(time_from_bytes(time)?))
+}
+
+/// Reads `HH:MM`, `HH:MM:SS` or `HH:MM:SS.f` with 1 to 9 fraction digits.
+fn time_from_bytes(bytes: &[u8]) -> Option<NaiveTime> {
+    let [h1, h2, b':', m1, m2, rest @ ..] = bytes else {
+        return None;
+    };
+    let (second, nano) = match rest {
+        [] => (0, 0),
+        [b':', s1, s2] => (number(&[*s1, *s2])?, 0),
+        [b':', s1, s2, b'.', fraction @ ..] => (number(&[*s1, *s2])?, nanoseconds(fraction)?),
+        _ => return None,
+    };
+    NaiveTime::from_hms_nano_opt(number(&[*h1, *h2])?, number(&[*m1, *m2])?, second, nano)
+}
+
+/// Reads the 1 to 9 digits after a decimal point of seconds as nanoseconds.
+fn nanoseconds(fraction: &[u8]) -> Option<u32> {
+    if !(1..=9).contains(&fraction.len()) {
+        return None;
+    }
+    // Digits that are not written count as zeros: `.5` is 500_000_000 ns.
+    (fraction.len()..9).try_fold(number(fraction)?, |nano, _| nano.checked_mul(10))
+}
+
+/// Reads ASCII digits as a number. `None` on any other byte or on overflow.
+fn number(digits: &[u8]) -> Option<u32> {
+    digits.iter().try_fold(0_u32, |value, byte| {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))
+    })
+}
+
 /// Splits off an optional leading `+` or `-`.
 fn strip_sign(s: &str) -> &str {
     s.strip_prefix(['+', '-']).unwrap_or(s)
@@ -184,6 +289,15 @@ fn has_leading_zero(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// A time on 2024-01-31.
+    fn at(h: u32, m: u32, s: u32, nano: u32) -> NaiveDateTime {
+        date(2024, 1, 31).and_hms_nano_opt(h, m, s, nano).unwrap()
+    }
 
     #[test]
     fn boolean_accepts_any_letter_case() {
@@ -280,6 +394,213 @@ mod tests {
         for s in [" 1.5", "1.5 ", "", "1,5", "1_000.0", "."] {
             assert_eq!(parse_float(s), None, "{s:?}");
         }
+    }
+
+    #[test]
+    fn date_accepts_iso_dates() {
+        assert_eq!(parse_date("2024-01-31"), Some(date(2024, 1, 31)));
+        assert_eq!(parse_date("1969-12-31"), Some(date(1969, 12, 31)));
+        assert_eq!(parse_date("9999-12-31"), Some(date(9999, 12, 31)));
+    }
+
+    #[test]
+    fn date_checks_the_calendar() {
+        assert_eq!(parse_date("2024-02-29"), Some(date(2024, 2, 29)));
+        assert_eq!(parse_date("2000-02-29"), Some(date(2000, 2, 29)));
+        for s in [
+            "2023-02-29",
+            "1900-02-29",
+            "2024-02-30",
+            "2024-04-31",
+            "2024-13-01",
+            "2024-00-10",
+            "2024-01-00",
+            "0000-00-00",
+        ] {
+            assert_eq!(parse_date(s), None, "{s:?}");
+        }
+    }
+
+    /// Values that no temporal parser accepts.
+    const NOT_TEMPORAL: &[&str] = &[
+        "",
+        "2024",
+        "20240131",
+        "2024-01",
+        "2024-W05-3",
+        "2024-1-5",
+        "24-01-31",
+        "12024-01-31",
+        " 2024-01-31",
+        "2024-01-31 ",
+        "+2024-01-31",
+        "-2024-01-31",
+        "2024-+1-31",
+        "31/01/2024",
+        "2024/01/31",
+        "10:20",
+        // Multi-byte characters, including ones that straddle the fixed offsets.
+        "２０２４-01-31",
+        "2024-01-3é",
+        "2024-01-é",
+        "é",
+        "2024-01-31é10:20",
+        "2024-01-3é10:20",
+        "2024-01-31T1é:20",
+        "2024-01-31T10:20é",
+        "2024-01-31T10:20:30.é",
+        "2024-01-31T10:20:30é",
+        "2024-01-31T10:20:30.٥",
+    ];
+
+    #[test]
+    fn temporal_parsers_reject_other_syntax() {
+        for s in NOT_TEMPORAL {
+            assert_eq!(parse_date(s), None, "{s:?}");
+            assert_eq!(parse_timestamp(s), None, "{s:?}");
+            assert_eq!(parse_utc_timestamp(s), None, "{s:?}");
+            let zoned = format!("{s}Z");
+            assert_eq!(parse_utc_timestamp(&zoned), None, "{zoned:?}");
+        }
+    }
+
+    #[test]
+    fn date_rejects_timestamps() {
+        for s in ["2024-01-31T10:20", "2024-01-31 00:00:00", "2024-01-31Z"] {
+            assert_eq!(parse_date(s), None, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn timestamp_accepts_both_separators_and_optional_seconds() {
+        for (s, expected) in [
+            ("2024-01-31T10:20", at(10, 20, 0, 0)),
+            ("2024-01-31 10:20", at(10, 20, 0, 0)),
+            ("2024-01-31T10:20:30", at(10, 20, 30, 0)),
+            ("2024-01-31 10:20:30", at(10, 20, 30, 0)),
+            ("2024-01-31 00:00", at(0, 0, 0, 0)),
+            ("2024-01-31T23:59:59", at(23, 59, 59, 0)),
+        ] {
+            assert_eq!(parse_timestamp(s), Some(expected), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn timestamp_reads_bare_dates_as_midnight() {
+        assert_eq!(parse_timestamp("2024-01-31"), Some(at(0, 0, 0, 0)));
+    }
+
+    #[test]
+    fn timestamp_scales_the_fraction_by_its_digits() {
+        for (fraction, nano) in [
+            ("5", 500_000_000),
+            ("05", 50_000_000),
+            ("123", 123_000_000),
+            ("000000001", 1),
+            ("123456789", 123_456_789),
+            ("999999999", 999_999_999),
+        ] {
+            let s = format!("2024-01-31T10:20:30.{fraction}");
+            assert_eq!(parse_timestamp(&s), Some(at(10, 20, 30, nano)), "{s:?}");
+        }
+    }
+
+    /// Dates followed by something that is not a valid time.
+    const BAD_TIMES: &[&str] = &[
+        "2024-01-31T",
+        "2024-01-31T10",
+        "2024-01-31T10:2",
+        "2024-01-31T1:20",
+        "2024-01-31T10:20:",
+        "2024-01-31T10:20:3",
+        "2024-01-31T10:20:30.",
+        "2024-01-31T10:20:30.1234567890",
+        "2024-01-31T10:20:30,5",
+        "2024-01-31T10:20.5",
+        "2024-01-31T1020",
+        "2024-01-31T24:00",
+        "2024-01-31T10:60",
+        "2024-01-31T10:20:60",
+        "2024-01-31t10:20",
+        "2024-01-31  10:20",
+        "2024-01-31_10:20",
+        "2024-01-31 10:20 ",
+        "2024-01-31T+1:20",
+        "2024-02-30T10:20",
+    ];
+
+    #[test]
+    fn timestamps_reject_bad_times() {
+        for s in BAD_TIMES {
+            assert_eq!(parse_timestamp(s), None, "{s:?}");
+            let zoned = format!("{s}Z");
+            assert_eq!(parse_utc_timestamp(&zoned), None, "{zoned:?}");
+        }
+    }
+
+    #[test]
+    fn utc_timestamp_accepts_each_zero_offset() {
+        for offset in ["Z", "+00:00", "+00"] {
+            for (time, expected) in [
+                ("T10:20", at(10, 20, 0, 0)),
+                (" 10:20:30", at(10, 20, 30, 0)),
+                ("T10:20:30.5", at(10, 20, 30, 500_000_000)),
+            ] {
+                let s = format!("2024-01-31{time}{offset}");
+                assert_eq!(parse_utc_timestamp(&s), Some(expected), "{s:?}");
+                assert_eq!(parse_timestamp(&s), None, "{s:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn utc_timestamp_rejects_other_offsets() {
+        for offset in [
+            "", "z", "-00:00", "-00", "+0000", "+0", "+00:0", " Z", " +00:00", "ZZ", "+00:00Z",
+            "+02:00", "-05:00", "+02", "+00:30", " UTC",
+        ] {
+            let s = format!("2024-01-31T10:20:30{offset}");
+            assert_eq!(parse_utc_timestamp(&s), None, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn utc_timestamp_rejects_bare_dates() {
+        for s in [
+            "2024-01-31",
+            "2024-01-31Z",
+            "2024-01-31+00",
+            "2024-01-31+00:00",
+        ] {
+            assert_eq!(parse_utc_timestamp(s), None, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn display_formats_dates_and_timestamps() {
+        assert_eq!(
+            ColumnData::Date(vec![Some(date(2024, 1, 31)), None]).display(),
+            [Some("2024-01-31".into()), None]
+        );
+        assert_eq!(
+            ColumnData::Timestamp(vec![
+                Some(at(0, 0, 0, 0)),
+                None,
+                Some(at(10, 20, 30, 0)),
+                Some(at(10, 20, 30, 500_000_000)),
+                Some(at(10, 20, 30, 123_456_000)),
+                Some(at(10, 20, 30, 1)),
+            ])
+            .display(),
+            [
+                Some("2024-01-31 00:00:00".into()),
+                None,
+                Some("2024-01-31 10:20:30".into()),
+                Some("2024-01-31 10:20:30.500".into()),
+                Some("2024-01-31 10:20:30.123456".into()),
+                Some("2024-01-31 10:20:30.000000001".into()),
+            ]
+        );
     }
 
     #[test]
