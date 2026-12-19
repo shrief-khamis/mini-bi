@@ -5,13 +5,13 @@
 //! an integer. An empty cell is null, which is stored as [`None`].
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The type of a column's values.
 ///
-/// Serialized in camelCase (`"boolean"`, `"integer"`, `"float"`, `"date"`,
-/// `"timestamp"`, `"text"`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Serialized and deserialized in camelCase (`"boolean"`, `"integer"`,
+/// `"float"`, `"date"`, `"timestamp"`, `"text"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataType {
     /// `true` or `false`.
@@ -271,7 +271,7 @@ fn strip_sign(s: &str) -> &str {
 }
 
 /// `true` if `s` is an optional sign followed by one or more ASCII digits.
-fn is_integer_literal(s: &str) -> bool {
+pub(crate) fn is_integer_literal(s: &str) -> bool {
     let digits = strip_sign(s);
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }

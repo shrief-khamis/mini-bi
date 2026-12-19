@@ -31,24 +31,48 @@ th {
   top: 0;
   background: var(--color-surface);
   font-weight: 600;
+  /* Lines the selects up across columns even if a column name is empty. */
+  vertical-align: bottom;
 }
 
-/* Column type shown in small muted text under the column name. */
+/* Column name, then its type select and conflict count stacked beneath it. */
 th .name,
-th .type {
+th .type,
+th .conflicts {
   display: block;
 }
 
 th .type {
+  margin-top: 2px;
+  font: inherit;
   font-size: 0.75rem;
   font-weight: 400;
   color: var(--color-text-muted);
+}
+
+th .type:disabled {
+  opacity: 0.6;
+}
+
+/* Keeps one line of height when empty, so a conflict count appearing never moves the selects. */
+th .conflicts {
+  min-height: 1.5em;
+  line-height: 1.5;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--color-warning);
 }
 
 /* Null cells are marked so they cannot be mistaken for the text "null". */
 td.null {
   font-style: italic;
   color: var(--color-text-muted);
+}
+
+/* A cell that did not fit its column's type: its original text, struck through. */
+td.conflict {
+  color: var(--color-warning);
+  text-decoration: line-through;
 }
 
 tbody tr:hover {

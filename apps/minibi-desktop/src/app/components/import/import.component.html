@@ -20,9 +20,16 @@
   </div>
 } @else {
   <div class="preview">
-    <app-preview-table [data]="importer.previewRows()" />
+    <app-preview-table
+      [data]="importer.previewRows()"
+      [disabled]="importer.loading()"
+      (typeChange)="importer.setColumnType($event.index, $event.type)"
+    />
     <div class="preview-footer">
       <span class="muted">{{ importer.summary() }}</span>
+      @if (importer.error(); as error) {
+        <span class="footer-error" role="alert">{{ error }}</span>
+      }
       <button type="button" class="primary" (click)="importer.close()">OK</button>
     </div>
   </div>

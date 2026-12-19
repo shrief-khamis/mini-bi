@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import {
   CommandErrorSchema,
+  ImportOptions,
   PreviewResult,
   PreviewSchema,
 } from "../models/preview.model";
@@ -17,14 +18,15 @@ const UNEXPECTED_RESPONSE = "Unexpected response from the engine.";
 @Injectable({ providedIn: "root" })
 export class EngineService {
   /**
-   * Reads the header and first rows of the CSV file at `path`.
+   * Reads the header and first rows of the CSV file at `path`, reading each
+   * column as the type chosen in `options`, if any.
    *
    * Never throws: failures come back as `{ ok: false, message }`.
    */
-  async previewFile(path: string): Promise<PreviewResult> {
+  async previewFile(path: string, options: ImportOptions): Promise<PreviewResult> {
     let response: unknown;
     try {
-      response = await invoke("preview_file", { path });
+      response = await invoke("preview_file", { path, options });
     } catch (error) {
       const parsed = CommandErrorSchema.safeParse(error);
       return {

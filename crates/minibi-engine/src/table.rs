@@ -40,16 +40,36 @@ impl Table {
     }
 }
 
-/// One column of a [`Preview`]: its name, type, and values formatted as text.
+/// A cell that had text in the source but did not fit the type chosen for
+/// its column, and so became null.
+///
+/// Serialized in camelCase as `{"row": 2, "value": "N/A"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflict {
+    /// Index of the data row, from 0, not counting the header.
+    pub row: usize,
+    /// The cell's original text, exactly as in the source.
+    pub value: String,
+}
+
+/// One column of a [`Preview`]: its name, types, values formatted as text, and
+/// the cells that did not fit its type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewColumn {
     /// Column name, taken from the header row.
     pub name: String,
-    /// Inferred type of the column.
+    /// Type in effect: the one chosen in [`ImportOptions`](crate::ImportOptions)
+    /// if any, otherwise [`inferred_type`](Self::inferred_type).
     pub data_type: DataType,
+    /// Type inferred from the values read, whatever type was chosen.
+    pub inferred_type: DataType,
     /// Values in row order, formatted by [`ColumnData::display`]. A null is `None`.
     pub values: Vec<Option<String>>,
+    /// Cells that became null because they did not fit `data_type`, in row
+    /// order. Always empty when the inferred type is in effect.
+    pub conflicts: Vec<Conflict>,
 }
 
 /// The first rows of a source, as shown to the user before importing it.
@@ -64,30 +84,32 @@ pub struct Preview {
     pub truncated: bool,
 }
 
+/// How a column of a read table got its type: the type inference picked, and
+/// the cells lost converting to the type in effect.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ColumnTyping {
+    /// Type inferred from the values read.
+    pub inferred_type: DataType,
+    /// Cells that became null converting to the column's type.
+    pub conflicts: Vec<Conflict>,
+}
+
 impl Preview {
     /// Builds the preview of `table`, formatting every value for display.
     ///
-    /// # Examples
-    ///
-    /// ```
-    /// use minibi_engine::{Column, ColumnData, DataType, Preview, Table};
-    ///
-    /// let table = Table {
-    ///     columns: vec![Column { name: "ok".into(), data: ColumnData::Boolean(vec![Some(true), None]) }],
-    /// };
-    /// let preview = Preview::new(&table, false);
-    /// assert_eq!(preview.columns[0].data_type, DataType::Boolean);
-    /// assert_eq!(preview.columns[0].values, [Some("true".into()), None]);
-    /// ```
-    #[must_use]
-    pub fn new(table: &Table, truncated: bool) -> Self {
+    /// `typing` has one entry per column of `table`, in the same order.
+    pub(crate) fn new(table: &Table, typing: Vec<ColumnTyping>, truncated: bool) -> Self {
+        debug_assert_eq!(table.columns.len(), typing.len(), "one typing per column");
         let columns = table
             .columns
             .iter()
-            .map(|column| PreviewColumn {
+            .zip(typing)
+            .map(|(column, typing)| PreviewColumn {
                 name: column.name.clone(),
                 data_type: column.data.data_type(),
+                inferred_type: typing.inferred_type,
                 values: column.data.display(),
+                conflicts: typing.conflicts,
             })
             .collect();
         Self { columns, truncated }
@@ -128,19 +150,50 @@ mod tests {
                     name: "at".into(),
                     data: ColumnData::Timestamp(vec![day.and_hms_opt(10, 20, 30), None]),
                 },
+                Column {
+                    name: "zip".into(),
+                    data: ColumnData::Integer(vec![Some(7), None]),
+                },
             ],
         };
-        let json = serde_json::to_value(Preview::new(&table, false)).unwrap();
+        let inferred = |data_type| ColumnTyping {
+            inferred_type: data_type,
+            conflicts: Vec::new(),
+        };
+        let typing = vec![
+            inferred(DataType::Integer),
+            inferred(DataType::Float),
+            inferred(DataType::Text),
+            inferred(DataType::Boolean),
+            inferred(DataType::Date),
+            inferred(DataType::Timestamp),
+            // Overridden: inferred as Text, read as Integer with one conflict.
+            ColumnTyping {
+                inferred_type: DataType::Text,
+                conflicts: vec![Conflict {
+                    row: 1,
+                    value: "N/A".into(),
+                }],
+            },
+        ];
+        let json = serde_json::to_value(Preview::new(&table, typing, false)).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
                 "columns": [
-                    { "name": "id", "dataType": "integer", "values": ["1", "2"] },
-                    { "name": "amount", "dataType": "float", "values": ["10.5", null] },
-                    { "name": "city", "dataType": "text", "values": ["Cairo", null] },
-                    { "name": "active", "dataType": "boolean", "values": ["true", "false"] },
-                    { "name": "day", "dataType": "date", "values": ["2024-01-31", null] },
-                    { "name": "at", "dataType": "timestamp", "values": ["2024-01-31 10:20:30", null] }
+                    { "name": "id", "dataType": "integer", "inferredType": "integer", "values": ["1", "2"], "conflicts": [] },
+                    { "name": "amount", "dataType": "float", "inferredType": "float", "values": ["10.5", null], "conflicts": [] },
+                    { "name": "city", "dataType": "text", "inferredType": "text", "values": ["Cairo", null], "conflicts": [] },
+                    { "name": "active", "dataType": "boolean", "inferredType": "boolean", "values": ["true", "false"], "conflicts": [] },
+                    { "name": "day", "dataType": "date", "inferredType": "date", "values": ["2024-01-31", null], "conflicts": [] },
+                    { "name": "at", "dataType": "timestamp", "inferredType": "timestamp", "values": ["2024-01-31 10:20:30", null], "conflicts": [] },
+                    {
+                        "name": "zip",
+                        "dataType": "integer",
+                        "inferredType": "text",
+                        "values": ["7", null],
+                        "conflicts": [{ "row": 1, "value": "N/A" }]
+                    }
                 ],
                 "truncated": false
             })

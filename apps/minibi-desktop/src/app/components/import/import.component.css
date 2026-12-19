@@ -64,6 +64,16 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+
+/* A failed re-read: shown between the summary and OK, without moving either. */
+.footer-error {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-warning);
+  font-size: 0.85rem;
+  text-align: right;
 }
 
 .muted {

@@ -1,6 +1,6 @@
 //! Tauri commands: convert arguments, call the engine, convert results and errors.
 
-use minibi_engine::{EngineError, PREVIEW_ROW_LIMIT, Preview, SourceSpec};
+use minibi_engine::{EngineError, ImportOptions, PREVIEW_ROW_LIMIT, Preview, SourceSpec};
 use serde::Serialize;
 
 /// Error sent to the frontend when a command fails.
@@ -32,7 +32,12 @@ impl From<EngineError> for CommandError {
     }
 }
 
-/// Reads the header and first rows of the file at `path` for the import preview.
+/// Reads the header and first rows of the file at `path` for the import preview,
+/// reading each column as the type chosen in `options`, if any.
+///
+/// The frontend calls it as
+/// `invoke("preview_file", { path, options: { columnTypes: [...] } })`;
+/// `options` is deserialized by its camelCase serde names.
 ///
 /// Async so the read does not block the main thread.
 ///
@@ -40,9 +45,9 @@ impl From<EngineError> for CommandError {
 ///
 /// Returns a [`CommandError`] if the format is unsupported or the file cannot be read.
 #[tauri::command]
-pub async fn preview_file(path: String) -> Result<Preview, CommandError> {
+pub async fn preview_file(path: String, options: ImportOptions) -> Result<Preview, CommandError> {
     let spec = SourceSpec::from_path(path)?;
-    Ok(minibi_engine::preview(&spec, PREVIEW_ROW_LIMIT)?)
+    Ok(minibi_engine::preview(&spec, PREVIEW_ROW_LIMIT, &options)?)
 }
 
 #[cfg(test)]

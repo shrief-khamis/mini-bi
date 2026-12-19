@@ -5,7 +5,26 @@
         @for (header of data().headers; track $index) {
           <th scope="col">
             <span class="name">{{ header.name }}</span>
-            <span class="type">{{ header.dataType }}</span>
+            <select
+              #typeSelect
+              class="type"
+              [disabled]="disabled()"
+              [attr.aria-label]="header.selectLabel"
+              (change)="
+                typeChange.emit({
+                  index: $index,
+                  type: header.options[typeSelect.selectedIndex].value,
+                })
+              "
+            >
+              @for (option of header.options; track option.value) {
+                <option [value]="option.value" [selected]="option.selected">
+                  {{ option.label }}
+                </option>
+              }
+            </select>
+            <!-- Always rendered, so its line is reserved even without conflicts. -->
+            <span class="conflicts">{{ header.conflictMessage }}</span>
           </th>
         }
       </tr>
@@ -14,10 +33,12 @@
       @for (row of data().rows; track $index) {
         <tr>
           @for (cell of row; track $index) {
-            @if (cell === null) {
-              <td class="null">null</td>
+            @if (cell.kind === "value") {
+              <td>{{ cell.text }}</td>
+            } @else if (cell.kind === "conflict") {
+              <td class="conflict" [title]="cell.reason">{{ cell.text }}</td>
             } @else {
-              <td>{{ cell }}</td>
+              <td class="null">null</td>
             }
           }
         </tr>
