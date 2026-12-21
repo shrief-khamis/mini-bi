@@ -5,8 +5,14 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import { ImportStep } from "../models/import.model";
 import {
+  ColumnTypeChange,
   DataType,
   DataTypeSchema,
+  DateOrder,
+  DateOrderChange,
+  DateOrderControl,
+  DateOrderSchema,
+  ImportOptions,
   Preview,
   PreviewCell,
   PreviewColumn,
@@ -15,9 +21,18 @@ import {
 } from "../models/preview.model";
 import { EngineService } from "./engine.service";
 
+/** Labels of the date order select. */
+const DATE_ORDER_LABELS: Record<DateOrder, string> = {
+  dayFirst: "day first",
+  monthFirst: "month first",
+};
+
+/** Options of a newly opened file: nothing chosen. */
+const NO_CHOICES: ImportOptions = { columnTypes: [], dateOrders: [] };
+
 /**
  * State and behaviour of the import window: receiving a file by drop or picker,
- * loading its preview, changing column types, and closing the window.
+ * loading its preview, changing column types and date orders, and closing the window.
  *
  * Provide it in the import component's `providers`, so it lives exactly as
  * long as the window's content and its drop listener is removed with it.
@@ -32,12 +47,15 @@ export class ImportService {
   private readonly draggingState = signal(false);
   private readonly loadingState = signal(false);
   private readonly errorState = signal<string | null>(null);
-  /** Path of the file being previewed, kept to re-read it when a type changes. */
+  /** Path of the file being previewed, kept to re-read it when a choice changes. */
   private readonly pathState = signal<string | null>(null);
-  /** Types chosen per column, by position; `null` keeps the inferred type. */
-  private readonly columnTypesState = signal<(DataType | null)[]>([]);
-  /** Type being requested while a re-read is in flight, so the select shows it until it settles. */
-  private readonly pendingTypeState = signal<{ index: number; type: DataType } | null>(null);
+  /** Types and date orders chosen per column, as last read successfully. */
+  private readonly optionsState = signal<ImportOptions>(NO_CHOICES);
+  /**
+   * Type or date order being requested while a re-read is in flight, so its
+   * select shows it until it settles.
+   */
+  private readonly pendingState = signal<ColumnTypeChange | DateOrderChange | null>(null);
 
   /** Current step: picking a file, or showing its preview. */
   readonly step = this.stepState.asReadonly();
@@ -50,17 +68,17 @@ export class ImportService {
 
   /**
    * The preview laid out for rendering as a table: a header per column with
-   * its type select and conflict count, and the rows of cells. A cell that
+   * its selects and conflict count, and the rows of cells. A cell that
    * did not fit its column's type shows its original text and the reason.
    */
   readonly previewRows = computed<PreviewRows>(() => {
     const columns = this.previewState()?.columns ?? [];
-    const pending = this.pendingTypeState();
+    const pending = this.pendingState();
     const rowCount = columns[0]?.values.length ?? 0;
     const cells = columns.map(columnCells);
     return {
       headers: columns.map((column, index) =>
-        header(column, pending?.index === index ? pending.type : column.dataType),
+        header(column, pending?.index === index ? pending : null),
       ),
       rows: Array.from({ length: rowCount }, (_, row) =>
         cells.map((column) => column[row] ?? { kind: "null" }),
@@ -147,40 +165,41 @@ export class ImportService {
    * Re-reads the preview with column `index` read as `type`. Picking the
    * column's detected type removes its override.
    *
-   * The new types and preview replace the current ones only if the read
-   * succeeds; otherwise both are kept and the error is shown. Ignored while
-   * another read is in flight.
+   * A chosen date order is kept when switching between Date and Timestamp, and
+   * cleared by any other type and by the detected type. See {@link reread} for
+   * what happens on failure.
    */
   async setColumnType(index: number, type: DataType): Promise<void> {
-    const path = this.pathState();
     const column = this.previewState()?.columns[index];
-    if (path === null || column === undefined || this.loadingState()) {
+    if (column === undefined || type === column.dataType) {
       return;
     }
-    if (type === column.dataType) {
-      return;
-    }
-    const candidate = Array.from(
-      { length: Math.max(this.columnTypesState().length, index + 1) },
-      (_, i) => this.columnTypesState()[i] ?? null,
+    const { columnTypes, dateOrders } = this.optionsState();
+    const detected = type === column.inferredType;
+    const keepOrder = !detected && (type === "date" || type === "timestamp");
+    await this.reread(
+      {
+        columnTypes: withChoice(columnTypes, index, detected ? null : type),
+        dateOrders: keepOrder ? dateOrders : withChoice(dateOrders, index, null),
+      },
+      { index, type },
     );
-    candidate[index] = type === column.inferredType ? null : type;
+  }
 
-    this.errorState.set(null);
-    this.loadingState.set(true);
-    this.pendingTypeState.set({ index, type });
-    try {
-      const result = await this.engine.previewFile(path, { columnTypes: candidate });
-      if (result.ok) {
-        this.previewState.set(result.preview);
-        this.columnTypesState.set(candidate);
-      } else {
-        this.errorState.set(result.message);
-      }
-    } finally {
-      this.pendingTypeState.set(null);
-      this.loadingState.set(false);
+  /**
+   * Re-reads the preview with the dates of column `index` read in `order`,
+   * keeping its type. See {@link reread} for what happens on failure.
+   */
+  async setDateOrder(index: number, order: DateOrder): Promise<void> {
+    const current = this.previewState()?.columns[index]?.dateOrder;
+    if (!current || order === current.order) {
+      return;
     }
+    const { columnTypes, dateOrders } = this.optionsState();
+    await this.reread(
+      { columnTypes, dateOrders: withChoice(dateOrders, index, order) },
+      { index, order },
+    );
   }
 
   /** Closes the import window. */
@@ -189,30 +208,73 @@ export class ImportService {
   }
 
   /**
-   * Asks the engine for the preview of `path`, with every type inferred, and
-   * moves to the preview step on success.
+   * Re-reads the current file with `options`, showing `pending` in its select
+   * meanwhile.
+   *
+   * The new options and preview replace the current ones only if the read
+   * succeeds; otherwise both are kept and the error is shown. Ignored while
+   * another read is in flight.
    */
+  private async reread(
+    options: ImportOptions,
+    pending: ColumnTypeChange | DateOrderChange,
+  ): Promise<void> {
+    const path = this.pathState();
+    if (path === null || this.loadingState()) {
+      return;
+    }
+    this.pendingState.set(pending);
+    try {
+      await this.read(path, options);
+    } finally {
+      this.pendingState.set(null);
+    }
+  }
+
+  /** Loads `path` with nothing chosen, and moves to the preview step on success. */
   private async load(path: string): Promise<void> {
+    if (await this.read(path, NO_CHOICES)) {
+      this.pathState.set(path);
+      this.stepState.set("preview");
+    }
+  }
+
+  /**
+   * Asks the engine for the preview of `path` and, on success, keeps it with
+   * the `options` it was read with. On failure only the error changes.
+   *
+   * @returns whether the read succeeded.
+   */
+  private async read(path: string, options: ImportOptions): Promise<boolean> {
     this.errorState.set(null);
     this.loadingState.set(true);
     try {
-      const result = await this.engine.previewFile(path, { columnTypes: [] });
+      const result = await this.engine.previewFile(path, options);
       if (result.ok) {
         this.previewState.set(result.preview);
-        this.pathState.set(path);
-        this.columnTypesState.set([]);
-        this.stepState.set("preview");
+        this.optionsState.set(options);
       } else {
         this.errorState.set(result.message);
       }
+      return result.ok;
     } finally {
       this.loadingState.set(false);
     }
   }
 }
 
-/** Header of `column`, with `selected` shown in its type select. */
-function header(column: PreviewColumn, selected: DataType): PreviewHeader {
+/** A copy of `choices` with `choice` at `index`, filled with `null` up to it if shorter. */
+function withChoice<T>(choices: (T | null)[], index: number, choice: T | null): (T | null)[] {
+  const length = Math.max(choices.length, index + 1);
+  return Array.from({ length }, (_, i) => (i === index ? choice : (choices[i] ?? null)));
+}
+
+/** Header of `column`, with the `pending` choice, if any, shown in its select. */
+function header(
+  column: PreviewColumn,
+  pending: ColumnTypeChange | DateOrderChange | null,
+): PreviewHeader {
+  const selected = pending !== null && "type" in pending ? pending.type : column.dataType;
   const count = column.conflicts.length;
   return {
     name: column.name,
@@ -224,8 +286,35 @@ function header(column: PreviewColumn, selected: DataType): PreviewHeader {
       label: type === column.inferredType ? `${type} (detected)` : type,
       selected: type === selected,
     })),
+    dateOrder: dateOrderControl(
+      column,
+      pending !== null && "order" in pending ? pending.order : null,
+    ),
     conflictMessage:
       count === 0 ? null : count === 1 ? "1 value became null" : `${count} values became null`,
+  };
+}
+
+/**
+ * Date order select of `column`, showing `pending` or else the order in effect.
+ * `null` if the engine reports no order.
+ */
+function dateOrderControl(
+  column: PreviewColumn,
+  pending: DateOrder | null,
+): DateOrderControl | null {
+  if (column.dateOrder === null) {
+    return null;
+  }
+  const selected = pending ?? column.dateOrder.order;
+  return {
+    selectLabel: `Day and month order of column ${column.name}`,
+    options: DateOrderSchema.options.map((order) => ({
+      value: order,
+      label: DATE_ORDER_LABELS[order],
+      selected: order === selected,
+    })),
+    hint: column.dateOrder.ambiguous ? "Day and month could be swapped" : null,
   };
 }
 

@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use crate::dates::DateOrder;
 use crate::types::{ColumnData, DataType};
 
 /// One named, typed column of a table.
@@ -53,6 +54,20 @@ pub struct Conflict {
     pub value: String,
 }
 
+/// The day and month order a Date or Timestamp column was read with.
+///
+/// Serialized in camelCase as `{"order": "dayFirst", "ambiguous": true}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DateOrderInfo {
+    /// The order in effect, whether chosen or worked out from the values.
+    pub order: DateOrder,
+    /// `true` if the values read fit both orders equally well, so `order` is
+    /// only the default and days and months could be swapped. Always `false`
+    /// for an order chosen in [`ImportOptions`](crate::ImportOptions).
+    pub ambiguous: bool,
+}
+
 /// One column of a [`Preview`]: its name, types, values formatted as text, and
 /// the cells that did not fit its type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,8 +83,13 @@ pub struct PreviewColumn {
     /// Values in row order, formatted by [`ColumnData::display`]. A null is `None`.
     pub values: Vec<Option<String>>,
     /// Cells that became null because they did not fit `data_type`, in row
-    /// order. Always empty when the inferred type is in effect.
+    /// order. When the inferred type is in effect, always empty unless a date
+    /// order was chosen that some of the values don't fit.
     pub conflicts: Vec<Conflict>,
+    /// The day and month order the column was read with. `None` if the order
+    /// makes no difference to it: it is not a Date or Timestamp column, or none
+    /// of its values is a date written as two numbers and a year.
+    pub date_order: Option<DateOrderInfo>,
 }
 
 /// The first rows of a source, as shown to the user before importing it.
@@ -84,14 +104,16 @@ pub struct Preview {
     pub truncated: bool,
 }
 
-/// How a column of a read table got its type: the type inference picked, and
-/// the cells lost converting to the type in effect.
+/// How a column of a read table got its type: the type inference picked, the
+/// cells lost converting to the type in effect, and the date order used.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ColumnTyping {
     /// Type inferred from the values read.
     pub inferred_type: DataType,
     /// Cells that became null converting to the column's type.
     pub conflicts: Vec<Conflict>,
+    /// See [`PreviewColumn::date_order`].
+    pub date_order: Option<DateOrderInfo>,
 }
 
 impl Preview {
@@ -110,6 +132,7 @@ impl Preview {
                 inferred_type: typing.inferred_type,
                 values: column.data.display(),
                 conflicts: typing.conflicts,
+                date_order: typing.date_order,
             })
             .collect();
         Self { columns, truncated }
@@ -154,11 +177,16 @@ mod tests {
                     name: "zip".into(),
                     data: ColumnData::Integer(vec![Some(7), None]),
                 },
+                Column {
+                    name: "due".into(),
+                    data: ColumnData::Date(vec![Some(day), None]),
+                },
             ],
         };
         let inferred = |data_type| ColumnTyping {
             inferred_type: data_type,
             conflicts: Vec::new(),
+            date_order: None,
         };
         let typing = vec![
             inferred(DataType::Integer),
@@ -174,6 +202,15 @@ mod tests {
                     row: 1,
                     value: "N/A".into(),
                 }],
+                date_order: None,
+            },
+            ColumnTyping {
+                inferred_type: DataType::Date,
+                conflicts: Vec::new(),
+                date_order: Some(DateOrderInfo {
+                    order: DateOrder::DayFirst,
+                    ambiguous: true,
+                }),
             },
         ];
         let json = serde_json::to_value(Preview::new(&table, typing, false)).unwrap();
@@ -181,18 +218,27 @@ mod tests {
             json,
             serde_json::json!({
                 "columns": [
-                    { "name": "id", "dataType": "integer", "inferredType": "integer", "values": ["1", "2"], "conflicts": [] },
-                    { "name": "amount", "dataType": "float", "inferredType": "float", "values": ["10.5", null], "conflicts": [] },
-                    { "name": "city", "dataType": "text", "inferredType": "text", "values": ["Cairo", null], "conflicts": [] },
-                    { "name": "active", "dataType": "boolean", "inferredType": "boolean", "values": ["true", "false"], "conflicts": [] },
-                    { "name": "day", "dataType": "date", "inferredType": "date", "values": ["2024-01-31", null], "conflicts": [] },
-                    { "name": "at", "dataType": "timestamp", "inferredType": "timestamp", "values": ["2024-01-31 10:20:30", null], "conflicts": [] },
+                    { "name": "id", "dataType": "integer", "inferredType": "integer", "values": ["1", "2"], "conflicts": [], "dateOrder": null },
+                    { "name": "amount", "dataType": "float", "inferredType": "float", "values": ["10.5", null], "conflicts": [], "dateOrder": null },
+                    { "name": "city", "dataType": "text", "inferredType": "text", "values": ["Cairo", null], "conflicts": [], "dateOrder": null },
+                    { "name": "active", "dataType": "boolean", "inferredType": "boolean", "values": ["true", "false"], "conflicts": [], "dateOrder": null },
+                    { "name": "day", "dataType": "date", "inferredType": "date", "values": ["2024-01-31", null], "conflicts": [], "dateOrder": null },
+                    { "name": "at", "dataType": "timestamp", "inferredType": "timestamp", "values": ["2024-01-31 10:20:30", null], "conflicts": [], "dateOrder": null },
                     {
                         "name": "zip",
                         "dataType": "integer",
                         "inferredType": "text",
                         "values": ["7", null],
-                        "conflicts": [{ "row": 1, "value": "N/A" }]
+                        "conflicts": [{ "row": 1, "value": "N/A" }],
+                        "dateOrder": null
+                    },
+                    {
+                        "name": "due",
+                        "dataType": "date",
+                        "inferredType": "date",
+                        "values": ["2024-01-31", null],
+                        "conflicts": [],
+                        "dateOrder": { "order": "dayFirst", "ambiguous": true }
                     }
                 ],
                 "truncated": false

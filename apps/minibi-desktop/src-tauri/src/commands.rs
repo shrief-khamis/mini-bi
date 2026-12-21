@@ -33,10 +33,10 @@ impl From<EngineError> for CommandError {
 }
 
 /// Reads the header and first rows of the file at `path` for the import preview,
-/// reading each column as the type chosen in `options`, if any.
+/// reading each column as the type and in the date order chosen in `options`, if any.
 ///
 /// The frontend calls it as
-/// `invoke("preview_file", { path, options: { columnTypes: [...] } })`;
+/// `invoke("preview_file", { path, options: { columnTypes: [...], dateOrders: [...] } })`;
 /// `options` is deserialized by its camelCase serde names.
 ///
 /// Async so the read does not block the main thread.

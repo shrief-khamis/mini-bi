@@ -24,6 +24,7 @@
       [data]="importer.previewRows()"
       [disabled]="importer.loading()"
       (typeChange)="importer.setColumnType($event.index, $event.type)"
+      (dateOrderChange)="importer.setDateOrder($event.index, $event.order)"
     />
     <div class="preview-footer">
       <span class="muted">{{ importer.summary() }}</span>

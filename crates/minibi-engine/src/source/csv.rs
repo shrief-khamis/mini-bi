@@ -8,8 +8,9 @@ use std::io::{BufReader, ErrorKind as IoErrorKind, Read};
 use std::path::Path;
 
 use crate::convert::convert_column;
+use crate::dates::DateOrder;
 use crate::error::EngineError;
-use crate::infer::infer_column;
+use crate::infer::{infer_column, infer_type};
 use crate::options::ImportOptions;
 use crate::table::{Column, ColumnTyping, Preview, Table};
 use crate::types::{ColumnData, DataType};
@@ -51,7 +52,7 @@ impl ReadError {
 }
 
 /// Opens `path` and reads its header and up to `max_rows` data rows, inferring
-/// column types and applying the types chosen in `options`.
+/// column types and applying the types and date orders chosen in `options`.
 pub(crate) fn preview_file(
     path: &Path,
     max_rows: usize,
@@ -80,9 +81,10 @@ pub(crate) fn preview_file(
 /// more rows. An empty cell is null.
 ///
 /// Every column's type is inferred from the rows read. A column with a type
-/// chosen in `options` is then converted to that type from its original text
-/// (see [`convert_column`]); the others keep the inferred type and have no
-/// conflicts.
+/// or date order chosen in `options` is then converted from its original text
+/// (see [`convert_column`]), to the inferred type if only an order was chosen;
+/// the others keep the inferred result and have no conflicts. An order chosen
+/// for a column that is not read as Date or Timestamp is ignored.
 ///
 /// Reads at most one record past `max_rows`, to find out whether there are more.
 /// Rows with a different number of fields than the header are an error.
@@ -140,45 +142,47 @@ pub(crate) fn read_table<R: Read>(
         .zip(raw)
         .enumerate()
         .map(|(index, (name, cells))| {
-            let (data, typing) = type_column(cells, options.column_type(index));
+            let (data, typing) =
+                type_column(cells, options.column_type(index), options.date_order(index));
             (Column { name, data }, typing)
         })
         .unzip();
     Ok((Table { columns }, typing, truncated))
 }
 
-/// Infers the type of one column's raw cells and, if `chosen` is set, converts
-/// them to that type instead.
-fn type_column(cells: Vec<Option<String>>, chosen: Option<DataType>) -> (ColumnData, ColumnTyping) {
-    match chosen {
-        Some(to) => {
-            // Convert by borrowing first, so inference can then consume the
-            // cells without a copy. Only the inferred type is kept.
-            let (data, conflicts) = convert_column(&cells, to);
-            let inferred_type = infer_column(cells).data_type();
-            (
-                data,
-                ColumnTyping {
-                    inferred_type,
-                    conflicts,
-                },
-            )
-        }
-        None => {
-            let data = infer_column(cells);
-            let typing = ColumnTyping {
-                inferred_type: data.data_type(),
-                conflicts: Vec::new(),
-            };
-            (data, typing)
-        }
+/// Infers the type of one column's raw cells and, if a type or an order that
+/// applies to it is chosen, converts them with that instead.
+fn type_column(
+    cells: Vec<Option<String>>,
+    chosen_type: Option<DataType>,
+    chosen_order: Option<DateOrder>,
+) -> (ColumnData, ColumnTyping) {
+    if chosen_type.is_none() && chosen_order.is_none() {
+        let (data, date_order) = infer_column(cells);
+        let typing = ColumnTyping {
+            inferred_type: data.data_type(),
+            conflicts: Vec::new(),
+            date_order,
+        };
+        return (data, typing);
     }
+    // Only the inferred type is needed here, and the conversion still needs the
+    // original text, so the cells are borrowed rather than consumed.
+    let inferred_type = infer_type(&cells);
+    let to = chosen_type.unwrap_or(inferred_type);
+    let (data, conflicts, date_order) = convert_column(&cells, to, chosen_order);
+    let typing = ColumnTyping {
+        inferred_type,
+        conflicts,
+        date_order,
+    };
+    (data, typing)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::Conflict;
+    use crate::table::{Conflict, DateOrderInfo};
     use chrono::NaiveDate;
 
     fn read(input: &str, max_rows: usize) -> Result<(Table, bool), EngineError> {
@@ -194,9 +198,24 @@ mod tests {
     ) -> Result<(Table, Vec<ColumnTyping>, bool), EngineError> {
         let options = ImportOptions {
             column_types: column_types.to_vec(),
+            ..ImportOptions::default()
         };
         read_table(input.as_bytes(), max_rows, &options)
             .map_err(|e| e.into_engine_error(Path::new("t.csv")))
+    }
+
+    /// Previews `input` with types and date orders chosen.
+    fn preview_with(
+        input: &str,
+        column_types: &[Option<DataType>],
+        date_orders: &[Option<DateOrder>],
+    ) -> Preview {
+        let options = ImportOptions {
+            column_types: column_types.to_vec(),
+            date_orders: date_orders.to_vec(),
+        };
+        let (table, typing, truncated) = read_table(input.as_bytes(), 10, &options).unwrap();
+        Preview::new(&table, typing, truncated)
     }
 
     fn names(t: &Table) -> Vec<&str> {
@@ -462,5 +481,78 @@ mod tests {
             ColumnData::Boolean(vec![Some(true), None])
         );
         assert!(truncated);
+    }
+
+    /// Two ambiguous date columns and one that holds no dates.
+    const DATES: &str = "a,b,n\n05/01/2024,05/01/2024,1\n06/02/2024,06/02/2024,2\n";
+
+    #[test]
+    fn without_a_chosen_order_the_order_is_worked_out() {
+        let preview = preview_with(DATES, &[], &[]);
+        let ambiguous = Some(DateOrderInfo {
+            order: DateOrder::DayFirst,
+            ambiguous: true,
+        });
+        assert_eq!(preview.columns[0].date_order, ambiguous);
+        assert_eq!(preview.columns[1].date_order, ambiguous);
+        assert_eq!(preview.columns[2].date_order, None);
+    }
+
+    #[test]
+    fn order_applies_to_its_column_by_position_and_keeps_the_inferred_type() {
+        let month_first = Some(DateOrder::MonthFirst);
+        // The last entries are for a column of integers and a missing column.
+        let preview = preview_with(DATES, &[], &[None, month_first, month_first, month_first]);
+        let [a, b, n] = &preview.columns[..] else {
+            panic!("three columns expected");
+        };
+        assert_eq!(a.values[0].as_deref(), Some("2024-01-05"));
+        assert_eq!(b.values[0].as_deref(), Some("2024-05-01"));
+        assert_eq!(b.data_type, DataType::Date);
+        assert_eq!(b.inferred_type, DataType::Date);
+        assert_eq!(
+            b.date_order,
+            Some(DateOrderInfo {
+                order: DateOrder::MonthFirst,
+                ambiguous: false,
+            })
+        );
+        assert_eq!(n, &preview_with(DATES, &[], &[]).columns[2]);
+    }
+
+    #[test]
+    fn order_and_type_apply_together() {
+        let preview = preview_with(
+            DATES,
+            &[Some(DataType::Timestamp), Some(DataType::Text)],
+            &[Some(DateOrder::MonthFirst), Some(DateOrder::MonthFirst)],
+        );
+        assert_eq!(
+            preview.columns[0].values[0].as_deref(),
+            Some("2024-05-01 00:00:00")
+        );
+        assert_eq!(preview.columns[0].inferred_type, DataType::Date);
+        // The order of a column read as Text is ignored.
+        assert_eq!(preview.columns[1].values[0].as_deref(), Some("05/01/2024"));
+        assert_eq!(preview.columns[1].date_order, None);
+    }
+
+    #[test]
+    fn inferred_type_can_have_conflicts_with_a_chosen_order() {
+        let preview = preview_with(
+            "a\n05/01/2024\n31/01/2024\n",
+            &[],
+            &[Some(DateOrder::MonthFirst)],
+        );
+        let column = &preview.columns[0];
+        assert_eq!(column.data_type, column.inferred_type);
+        assert_eq!(column.values, [Some("2024-05-01".to_owned()), None]);
+        assert_eq!(
+            column.conflicts,
+            [Conflict {
+                row: 1,
+                value: "31/01/2024".into()
+            }]
+        );
     }
 }

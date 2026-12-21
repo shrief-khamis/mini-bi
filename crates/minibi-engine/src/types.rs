@@ -247,7 +247,7 @@ fn time_from_bytes(bytes: &[u8]) -> Option<NaiveTime> {
 }
 
 /// Reads the 1 to 9 digits after a decimal point of seconds as nanoseconds.
-fn nanoseconds(fraction: &[u8]) -> Option<u32> {
+pub(crate) fn nanoseconds(fraction: &[u8]) -> Option<u32> {
     if !(1..=9).contains(&fraction.len()) {
         return None;
     }
@@ -256,7 +256,7 @@ fn nanoseconds(fraction: &[u8]) -> Option<u32> {
 }
 
 /// Reads ASCII digits as a number. `None` on any other byte or on overflow.
-fn number(digits: &[u8]) -> Option<u32> {
+pub(crate) fn number(digits: &[u8]) -> Option<u32> {
     digits.iter().try_fold(0_u32, |value, byte| {
         if !byte.is_ascii_digit() {
             return None;

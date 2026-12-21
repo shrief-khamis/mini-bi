@@ -19,7 +19,7 @@ const UNEXPECTED_RESPONSE = "Unexpected response from the engine.";
 export class EngineService {
   /**
    * Reads the header and first rows of the CSV file at `path`, reading each
-   * column as the type chosen in `options`, if any.
+   * column as the type and in the date order chosen in `options`, if any.
    *
    * Never throws: failures come back as `{ ok: false, message }`.
    */

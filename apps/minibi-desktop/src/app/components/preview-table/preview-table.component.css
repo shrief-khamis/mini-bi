@@ -31,18 +31,26 @@ th {
   top: 0;
   background: var(--color-surface);
   font-weight: 600;
-  /* Lines the selects up across columns even if a column name is empty. */
-  vertical-align: bottom;
+  /* Lines names and type selects up across columns when only some have a date order. */
+  vertical-align: top;
 }
 
-/* Column name, then its type select and conflict count stacked beneath it. */
+/* Column name, then its type select, date order and conflict count stacked beneath it. */
 th .name,
 th .type,
+th .order,
+th .hint,
 th .conflicts {
   display: block;
 }
 
-th .type {
+/* Keeps one line of height when empty, so the type selects still line up. */
+th .name {
+  min-height: 1.5em;
+}
+
+th .type,
+th .order {
   margin-top: 2px;
   font: inherit;
   font-size: 0.75rem;
@@ -50,11 +58,13 @@ th .type {
   color: var(--color-text-muted);
 }
 
-th .type:disabled {
+th .type:disabled,
+th .order:disabled {
   opacity: 0.6;
 }
 
-/* Keeps one line of height when empty, so a conflict count appearing never moves the selects. */
+/* Each keeps one line of height when empty, so a message coming or going never moves the rows. */
+th .hint,
 th .conflicts {
   min-height: 1.5em;
   line-height: 1.5;
