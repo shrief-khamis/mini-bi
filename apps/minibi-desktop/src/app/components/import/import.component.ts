@@ -7,7 +7,8 @@ import { PreviewTableComponent } from "../preview-table/preview-table.component"
  * Content of the "Import data" window. First a drop area that fills the
  * window (drop a file anywhere, or click to pick one), then a preview of the
  * file, where each column's type and date order can be changed, with an OK
- * button. Escape closes the window.
+ * button. OK sends the dataset to the main window and closes this one; Escape
+ * closes it without importing.
  */
 @Component({
   selector: "app-import",

@@ -1,0 +1,46 @@
+/* Fills the window exactly: the column list scrolls, never the whole screen. */
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* Shared with the ribbon, whose first separator continues the side area's border. */
+  --side-width: 280px;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+aside {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--side-width);
+  border-right: 1px solid var(--color-border);
+}
+
+h1 {
+  flex: none;
+  margin: 0;
+  padding: 12px 16px 8px;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+app-column-list {
+  flex: 1;
+}
+
+main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: var(--color-text-muted);
+}

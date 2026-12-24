@@ -31,7 +31,14 @@
       @if (importer.error(); as error) {
         <span class="footer-error" role="alert">{{ error }}</span>
       }
-      <button type="button" class="primary" (click)="importer.close()">OK</button>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="importer.loading()"
+        (click)="importer.confirm()"
+      >
+        OK
+      </button>
     </div>
   </div>
 }

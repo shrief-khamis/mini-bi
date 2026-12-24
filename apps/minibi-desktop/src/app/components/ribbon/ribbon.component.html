@@ -1,0 +1,53 @@
+<div class="section" role="group" aria-labelledby="ribbon-data">
+  <div class="buttons">
+    <button type="button" (click)="importData.emit()">
+      <svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true">
+        <path d="M8 1.5v8M5 6.5l3 3 3-3M2 10.5v3h12v-3" />
+      </svg>
+      Import data
+    </button>
+    <button type="button" disabled title="Not available yet">
+      <svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true">
+        <path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" />
+        <circle cx="10" cy="4.5" r="2" />
+        <circle cx="6" cy="11.5" r="2" />
+      </svg>
+      Change import settings
+    </button>
+  </div>
+  <span id="ribbon-data" class="section-name">Data</span>
+</div>
+
+<div class="section" role="group" aria-labelledby="ribbon-charts">
+  <div class="buttons">
+    <button type="button" class="large" disabled title="Not available yet">
+      <svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true">
+        <path d="M2 2v12h12" />
+        <circle cx="5.5" cy="10.5" r=".8" />
+        <circle cx="7.5" cy="7" r=".8" />
+        <circle cx="10.5" cy="8.5" r=".8" />
+        <circle cx="12" cy="4" r=".8" />
+      </svg>
+      Scatter
+    </button>
+    <button type="button" class="large" disabled title="Not available yet">
+      <svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true">
+        <path d="M2 2v12h12M4.5 14V9h2v5M8 14V4h2v10M11.5 14V7h2v7" />
+      </svg>
+      Bar
+    </button>
+    <button type="button" class="large" disabled title="Not available yet">
+      <svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true">
+        <path d="M2 2v12h12M4 11l3-4 3 2 3.5-5" />
+      </svg>
+      Line
+    </button>
+    <button type="button" class="large" disabled title="Not available yet">
+      <svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true">
+        <path d="M2 2v12h12M3.5 14v-3H6V7h2.5V4H11v5h2.5v5M6 14v-3M8.5 14V7M11 14V9" />
+      </svg>
+      Histogram
+    </button>
+  </div>
+  <span id="ribbon-charts" class="section-name">Charts</span>
+</div>

@@ -1,0 +1,11 @@
+<app-ribbon (importData)="importWindow.openImportWindow()" />
+
+<div class="body">
+  <aside aria-labelledby="file-name">
+    <h1 id="file-name" [title]="datasets.fileName()">{{ datasets.fileName() }}</h1>
+    <app-column-list [columns]="datasets.columnItems()" />
+  </aside>
+  <main>
+    <p>No chart yet</p>
+  </main>
+</div>

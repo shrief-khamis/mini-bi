@@ -1,0 +1,9 @@
+<!-- Focusable, so the list can be scrolled with the keyboard. -->
+<ul tabindex="0" aria-label="Columns">
+  @for (column of columns(); track column.index) {
+    <li>
+      <span class="label" [title]="column.label">{{ column.label }}</span>
+      <span class="type">{{ column.dataType }}</span>
+    </li>
+  }
+</ul>

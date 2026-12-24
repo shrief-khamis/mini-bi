@@ -82,6 +82,19 @@ export const CommandErrorSchema = z.object({
   message: z.string(),
 });
 
+/**
+ * Options sent with `preview_file`. Mirrors the engine's `ImportOptions`.
+ *
+ * `columnTypes[i]` is the type chosen for column `i`; `null`, or an index past
+ * the end, keeps the inferred type. `dateOrders[i]` is the day and month order
+ * chosen for column `i`; `null`, or an index past the end, lets the engine work
+ * it out.
+ */
+export const ImportOptionsSchema = z.object({
+  columnTypes: z.array(DataTypeSchema.nullable()),
+  dateOrders: z.array(DateOrderSchema.nullable()),
+});
+
 /** Type of a column. */
 export type DataType = z.infer<typeof DataTypeSchema>;
 /** Order of day and month in dates written with numbers. */
@@ -92,6 +105,8 @@ export type Conflict = z.infer<typeof ConflictSchema>;
 export type PreviewColumn = z.infer<typeof PreviewColumnSchema>;
 /** Header and first rows of a file, as returned by `preview_file`. */
 export type Preview = z.infer<typeof PreviewSchema>;
+/** Types and date orders chosen by the user, per column. */
+export type ImportOptions = z.infer<typeof ImportOptionsSchema>;
 /** Error returned by a command. */
 export type CommandError = z.infer<typeof CommandErrorSchema>;
 
@@ -99,19 +114,6 @@ export type CommandError = z.infer<typeof CommandErrorSchema>;
 export type PreviewResult =
   | { ok: true; preview: Preview }
   | { ok: false; message: string };
-
-/**
- * Options sent with `preview_file`. Mirrors the engine's `ImportOptions`.
- *
- * `columnTypes[i]` is the type chosen for column `i`; `null`, or an index past
- * the end, keeps the inferred type. `dateOrders[i]` is the day and month order
- * chosen for column `i`; `null`, or an index past the end, lets the engine work
- * it out.
- */
-export interface ImportOptions {
-  columnTypes: (DataType | null)[];
-  dateOrders: (DateOrder | null)[];
-}
 
 /** One entry of a column's type select. */
 export interface TypeOption {

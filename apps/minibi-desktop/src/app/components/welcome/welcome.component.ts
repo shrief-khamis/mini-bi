@@ -1,9 +1,6 @@
 import { Component, inject } from "@angular/core";
 
-import {
-  ImportWindowService,
-  isOpenShortcut,
-} from "../../services/import-window.service";
+import { ImportWindowService } from "../../services/import-window.service";
 
 /**
  * Welcome screen shown when miniBI opens: start actions and recent files.
@@ -15,16 +12,10 @@ import {
   templateUrl: "./welcome.component.html",
   styleUrl: "./welcome.component.css",
   host: {
-    "(document:keydown)": "onKeydown($event)",
+    "(document:keydown)": "importWindow.handleShortcut($event)",
   },
 })
 export class WelcomeComponent {
   /** Opens or focuses the import window. */
-  protected readonly importWindow = inject(ImportWindowService);  /** Opens the import window on the open-file shortcut. */
-  protected onKeydown(event: KeyboardEvent): void {
-    if (isOpenShortcut(event)) {
-      event.preventDefault();
-      void this.importWindow.openImportWindow();
-    }
-  }
+  protected readonly importWindow = inject(ImportWindowService);
 }

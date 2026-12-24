@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 
+import { Dataset } from "../models/dataset.model";
 import { ImportStep } from "../models/import.model";
 import {
   ColumnTypeChange,
@@ -19,6 +20,7 @@ import {
   PreviewHeader,
   PreviewRows,
 } from "../models/preview.model";
+import { DatasetService } from "./dataset.service";
 import { EngineService } from "./engine.service";
 
 /** Labels of the date order select. */
@@ -32,7 +34,8 @@ const NO_CHOICES: ImportOptions = { columnTypes: [], dateOrders: [] };
 
 /**
  * State and behaviour of the import window: receiving a file by drop or picker,
- * loading its preview, changing column types and date orders, and closing the window.
+ * loading its preview, changing column types and date orders, and either
+ * confirming the import, which sends the dataset to the main window, or cancelling it.
  *
  * Provide it in the import component's `providers`, so it lives exactly as
  * long as the window's content and its drop listener is removed with it.
@@ -40,6 +43,7 @@ const NO_CHOICES: ImportOptions = { columnTypes: [], dateOrders: [] };
 @Injectable()
 export class ImportService {
   private readonly engine = inject(EngineService);
+  private readonly datasets = inject(DatasetService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly previewState = signal<Preview | null>(null);
@@ -56,6 +60,9 @@ export class ImportService {
    * select shows it until it settles.
    */
   private readonly pendingState = signal<ColumnTypeChange | DateOrderChange | null>(null);
+
+  /** Set once a confirm starts, so a double-click on OK sends the dataset once. */
+  private confirming = false;
 
   /** Current step: picking a file, or showing its preview. */
   readonly step = this.stepState.asReadonly();
@@ -202,7 +209,33 @@ export class ImportService {
     );
   }
 
-  /** Closes the import window. */
+  /**
+   * Sends the previewed file to the main window as a dataset, then closes the
+   * import window. If sending fails, the window stays open and shows an error.
+   *
+   * Does nothing without a preview, while a read is in flight, or if a confirm
+   * is already running.
+   */
+  async confirm(): Promise<void> {
+    const path = this.pathState();
+    const preview = this.previewState();
+    if (path === null || preview === null || this.loadingState() || this.confirming) {
+      return;
+    }
+    this.confirming = true;
+    this.errorState.set(null);
+    try {
+      await this.datasets.send(toDataset(path, this.optionsState(), preview));
+    } catch (error) {
+      console.error("Could not send the dataset to the main window", error);
+      this.errorState.set("Could not import the file. Try again.");
+      this.confirming = false;
+      return;
+    }
+    await this.close();
+  }
+
+  /** Closes the import window without importing anything. */
   async close(): Promise<void> {
     await getCurrentWindow().close();
   }
@@ -261,6 +294,24 @@ export class ImportService {
       this.loadingState.set(false);
     }
   }
+}
+
+/**
+ * The dataset described by `preview`, read from `path` with `options`.
+ *
+ * Records the type and date order in effect for every column, since the engine
+ * inferred them from the first rows only and a full read could infer others.
+ */
+function toDataset(path: string, options: ImportOptions, preview: Preview): Dataset {
+  return {
+    path,
+    options,
+    columns: preview.columns.map(({ name, dataType, dateOrder }) => ({
+      name,
+      dataType,
+      dateOrder: dateOrder?.order ?? null,
+    })),
+  };
 }
 
 /** A copy of `choices` with `choice` at `index`, filled with `null` up to it if shorter. */

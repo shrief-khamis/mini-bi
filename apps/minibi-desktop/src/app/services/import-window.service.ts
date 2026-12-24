@@ -4,8 +4,8 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 /** Label of the import window. Must match `src-tauri/capabilities/import.json`. */
 const IMPORT_WINDOW_LABEL = "import";
 
-/** Label of the main window, which owns the import window. */
-const MAIN_WINDOW_LABEL = "main";
+/** Label of the main window, which owns the import window and receives imported datasets. */
+export const MAIN_WINDOW_LABEL = "main";
 
 /** Starting size of the import window, in logical pixels. */
 const IMPORT_WINDOW_SIZE = { width: 720, height: 520 };
@@ -37,7 +37,7 @@ async function centeredOver(
  * Returns `true` for the "Import data from file" shortcut: ⌘O on macOS,
  * Ctrl+O elsewhere. ⇧⌘O is a different shortcut, so Shift must not be held.
  */
-export function isOpenShortcut(event: KeyboardEvent): boolean {
+function isOpenShortcut(event: KeyboardEvent): boolean {
   return (
     (event.metaKey || event.ctrlKey) &&
     !event.shiftKey &&
@@ -51,6 +51,14 @@ export function isOpenShortcut(event: KeyboardEvent): boolean {
 export class ImportWindowService {
   /** Set while a window is being created, so a quick second request does not create another. */
   private opening = false;
+
+  /** Opens the import window if `event` is the open-file shortcut; ignores any other key. */
+  handleShortcut(event: KeyboardEvent): void {
+    if (isOpenShortcut(event)) {
+      event.preventDefault();
+      void this.openImportWindow();
+    }
+  }
 
   /** Opens the "Import data" window in front of the main window, or focuses the existing one. */
   async openImportWindow(): Promise<void> {
