@@ -1,0 +1,30 @@
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+@if (loading()) {
+  <p class="placeholder" role="status">Reading data…</p>
+} @else if (view(); as chart) {
+  <section aria-labelledby="chart-title">
+    <h2 id="chart-title">{{ chart.title }}</h2>
+    <dl>
+      @for (field of chart.fields; track field.key) {
+        <div>
+          <dt>{{ field.label }}</dt>
+          <dd>{{ field.title }}</dd>
+        </div>
+      }
+    </dl>
+    <p>{{ chart.summary }}</p>
+    @if (chart.warnings.length > 0) {
+      <ul class="warnings">
+        @for (warning of chart.warnings; track $index) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+    <p class="muted">Drawing the chart is not available yet.</p>
+  </section>
+} @else if (error() === null) {
+  <p class="placeholder">No chart yet. Choose a chart type to start.</p>
+}

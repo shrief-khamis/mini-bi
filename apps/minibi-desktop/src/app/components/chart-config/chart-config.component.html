@@ -1,0 +1,63 @@
+<form aria-labelledby="chart-config-heading" (submit)="submit($event)">
+  <header>
+    <h2 id="chart-config-heading">{{ config.heading() }}</h2>
+    <button type="button" class="close" aria-label="Close" title="Close" (click)="closed.emit()">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
+  </header>
+
+  @if (config.noColumnsMessage(); as message) {
+    <p class="message">{{ message }}</p>
+  }
+
+  @for (field of config.fields(); track field.key) {
+    <label>
+      {{ field.label }}
+      <select
+        #columnSelect
+        (change)="config.setColumn(field.key, field.options[columnSelect.selectedIndex].value)"
+      >
+        @for (option of field.options; track option.value) {
+          <option
+            [value]="option.value ?? ''"
+            [disabled]="option.disabled"
+            [selected]="option.selected"
+          >
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </label>
+  }
+
+  <label>
+    Chart title
+    <input
+      #chartTitle
+      type="text"
+      autocomplete="off"
+      [value]="config.chartTitle().value"
+      [placeholder]="config.chartTitle().placeholder"
+      (input)="config.setChartTitle(chartTitle.value)"
+    />
+  </label>
+  @for (field of config.fields(); track field.key) {
+    <label>
+      {{ field.titleLabel }}
+      <input
+        #fieldTitle
+        type="text"
+        autocomplete="off"
+        [value]="field.title"
+        [placeholder]="field.titlePlaceholder"
+        (input)="config.setFieldTitle(field.key, fieldTitle.value)"
+      />
+    </label>
+  }
+
+  <button type="submit" class="primary" [disabled]="busy() || config.spec() === null">
+    Create chart
+  </button>
+</form>

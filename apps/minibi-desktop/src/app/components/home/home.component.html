@@ -1,4 +1,7 @@
-<app-ribbon (importData)="importWindow.openImportWindow()" />
+<app-ribbon
+  (importData)="importWindow.openImportWindow()"
+  (chartChosen)="charts.openPanel($event)"
+/>
 
 <div class="body">
   <aside aria-labelledby="file-name">
@@ -6,6 +9,18 @@
     <app-column-list [columns]="datasets.columnItems()" />
   </aside>
   <main>
-    <p>No chart yet</p>
+    <app-chart-area
+      [view]="charts.view()"
+      [loading]="charts.loading()"
+      [error]="charts.error()"
+    />
   </main>
+  @if (charts.panel(); as panel) {
+    <app-chart-config
+      [panel]="panel"
+      [busy]="charts.loading()"
+      (confirmed)="charts.confirm($event)"
+      (closed)="charts.closePanel()"
+    />
+  }
 </div>

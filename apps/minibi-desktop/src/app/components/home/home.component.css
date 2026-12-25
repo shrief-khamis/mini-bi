@@ -1,4 +1,4 @@
-/* Fills the window exactly: the column list scrolls, never the whole screen. */
+/* Fills the window exactly: each area scrolls on its own, never the whole screen. */
 :host {
   display: flex;
   flex-direction: column;
@@ -39,8 +39,16 @@ app-column-list {
 main {
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
   min-width: 0;
-  color: var(--color-text-muted);
+}
+
+app-chart-area {
+  flex: 1;
+  min-width: 0;
+}
+
+app-chart-config {
+  flex: none;
+  width: 300px;
+  border-left: 1px solid var(--color-border);
 }

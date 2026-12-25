@@ -1,0 +1,64 @@
+/* Takes the size its parent gives it, and scrolls inside it. */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  /* Titles and examples come from the file and can be long without spaces. */
+  overflow-wrap: anywhere;
+}
+
+p,
+h2,
+dl,
+dd,
+ul {
+  margin: 0;
+}
+
+/* Auto margins centre the message without cutting it off when it does not fit. */
+.placeholder {
+  margin: auto;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+dl div {
+  display: flex;
+  gap: 8px;
+}
+
+dt {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+dd {
+  min-width: 0;
+}
+
+.warnings {
+  padding-left: 18px;
+}
+
+.error,
+.warnings {
+  color: var(--color-warning);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}

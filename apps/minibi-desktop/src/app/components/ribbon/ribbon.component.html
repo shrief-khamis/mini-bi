@@ -20,7 +20,7 @@
 
 <div class="section" role="group" aria-labelledby="ribbon-charts">
   <div class="buttons">
-    <button type="button" class="large" disabled title="Not available yet">
+    <button type="button" class="large" (click)="chartChosen.emit('scatter')">
       <svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true">
         <path d="M2 2v12h12" />
         <circle cx="5.5" cy="10.5" r=".8" />
