@@ -18,7 +18,7 @@ apps/minibi-desktop/src-tauri/     Rust shell crate for the desktop app
 - **All data logic lives in `minibi-engine`**: file reading, type inference, columns, filtering, grouping, aggregation, and later database connectors.
 - **`minibi-engine` must not depend on Tauri, Angular, or any UI crate.** It must make sense with no UI at all.
 - **The Tauri shell is a thin adapter.** Commands convert arguments, call the engine, and convert results and errors for the frontend. If a command needs more than a few lines of logic, that logic belongs in the engine.
-- **Only aggregated results cross the IPC boundary**, never full raw tables.
+- **Only import previews and query results cross the IPC boundary.** A query result holds just the columns the query asked for, which may be raw values. Never send columns the frontend did not ask for.
 
 ### Frontend structure
 

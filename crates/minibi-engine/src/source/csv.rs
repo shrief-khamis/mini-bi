@@ -12,6 +12,7 @@ use crate::dates::DateOrder;
 use crate::error::EngineError;
 use crate::infer::{infer_column, infer_type};
 use crate::options::ImportOptions;
+use crate::query::{Query, QueryResult};
 use crate::table::{Column, ColumnTyping, Preview, Table};
 use crate::types::{ColumnData, DataType};
 
@@ -25,6 +26,13 @@ pub(crate) enum ReadError {
     Empty,
     /// Error reported by the CSV parser.
     Csv(::csv::Error),
+    /// A requested column is past the last one.
+    ColumnNotFound {
+        /// Position asked for, from 0.
+        index: usize,
+        /// Number of columns in the header.
+        column_count: usize,
+    },
 }
 
 impl ReadError {
@@ -34,6 +42,15 @@ impl ReadError {
             Self::Empty => {
                 return EngineError::EmptyFile {
                     path: path.to_path_buf(),
+                };
+            }
+            Self::ColumnNotFound {
+                index,
+                column_count,
+            } => {
+                return EngineError::ColumnNotFound {
+                    index,
+                    column_count,
                 };
             }
             Self::Csv(err) => err,
@@ -58,6 +75,23 @@ pub(crate) fn preview_file(
     max_rows: usize,
     options: &ImportOptions,
 ) -> Result<Preview, EngineError> {
+    let (table, typing, truncated) =
+        read_table(open(path)?, max_rows, options).map_err(|e| e.into_engine_error(path))?;
+    Ok(Preview::new(&table, typing, truncated))
+}
+
+/// Opens `path` and reads the columns `query` asks for from every row, with the
+/// types and date orders in `options`.
+pub(crate) fn query_file(
+    path: &Path,
+    options: &ImportOptions,
+    query: &Query,
+) -> Result<QueryResult, EngineError> {
+    read_columns(open(path)?, options, query).map_err(|e| e.into_engine_error(path))
+}
+
+/// Opens the file at `path` for buffered reading.
+fn open(path: &Path) -> Result<BufReader<File>, EngineError> {
     let file = File::open(path).map_err(|source| {
         if source.kind() == IoErrorKind::NotFound {
             EngineError::NotFound {
@@ -70,9 +104,40 @@ pub(crate) fn preview_file(
             }
         }
     })?;
-    let (table, typing, truncated) = read_table(BufReader::new(file), max_rows, options)
-        .map_err(|e| e.into_engine_error(path))?;
-    Ok(Preview::new(&table, typing, truncated))
+    Ok(BufReader::new(file))
+}
+
+/// Starts reading comma-separated UTF-8 input: returns a reader positioned at
+/// the first data row, and the column names without a byte order mark.
+fn read_header<R: Read>(input: R) -> Result<(::csv::Reader<R>, Vec<String>), ReadError> {
+    let mut reader = ::csv::ReaderBuilder::new()
+        .delimiter(b',')
+        .has_headers(true)
+        .flexible(false)
+        .from_reader(input);
+
+    let headers = reader.headers().map_err(ReadError::Csv)?;
+    if headers.is_empty() {
+        return Err(ReadError::Empty);
+    }
+    let names = headers
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            if i == 0 {
+                name.trim_start_matches(BOM)
+            } else {
+                name
+            }
+            .to_owned()
+        })
+        .collect();
+    Ok((reader, names))
+}
+
+/// The raw text of a cell, or `None` if it is empty.
+fn raw_cell(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 /// Reads the header and up to `max_rows` data rows from comma-separated UTF-8 input.
@@ -93,28 +158,7 @@ pub(crate) fn read_table<R: Read>(
     max_rows: usize,
     options: &ImportOptions,
 ) -> Result<(Table, Vec<ColumnTyping>, bool), ReadError> {
-    let mut reader = ::csv::ReaderBuilder::new()
-        .delimiter(b',')
-        .has_headers(true)
-        .flexible(false)
-        .from_reader(input);
-
-    let headers = reader.headers().map_err(ReadError::Csv)?;
-    if headers.is_empty() {
-        return Err(ReadError::Empty);
-    }
-    let names: Vec<String> = headers
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            if i == 0 {
-                name.trim_start_matches(BOM)
-            } else {
-                name
-            }
-            .to_owned()
-        })
-        .collect();
+    let (mut reader, names) = read_header(input)?;
     let mut raw: Vec<Vec<Option<String>>> = vec![Vec::new(); names.len()];
 
     let mut records = reader.records();
@@ -123,7 +167,7 @@ pub(crate) fn read_table<R: Read>(
         let Some(record) = records.next() else { break };
         let record = record.map_err(ReadError::Csv)?;
         for (cells, value) in raw.iter_mut().zip(record.iter()) {
-            cells.push((!value.is_empty()).then(|| value.to_owned()));
+            cells.push(raw_cell(value));
         }
         rows += 1;
     }
@@ -148,6 +192,62 @@ pub(crate) fn read_table<R: Read>(
         })
         .unzip();
     Ok((Table { columns }, typing, truncated))
+}
+
+/// Reads every data row of comma-separated UTF-8 input, keeping only the columns
+/// `query` asks for. An empty cell is null.
+///
+/// A column with a type in `options` is converted to it (see
+/// [`convert_column`]). One without is typed as in [`read_table`], from all rows.
+///
+/// Every row is checked in full: one with a different number of fields than the
+/// header, or that is not valid UTF-8, is an error even if the problem is in a
+/// column that is not kept. A position past the last column is an error before
+/// any row is read.
+fn read_columns<R: Read>(
+    input: R,
+    options: &ImportOptions,
+    query: &Query,
+) -> Result<QueryResult, ReadError> {
+    let (mut reader, names) = read_header(input)?;
+    let mut selected = Vec::with_capacity(query.columns.len());
+    for &index in &query.columns {
+        let name = names.get(index).ok_or(ReadError::ColumnNotFound {
+            index,
+            column_count: names.len(),
+        })?;
+        selected.push((index, name.clone(), Vec::new()));
+    }
+
+    let mut record = ::csv::StringRecord::new();
+    let mut row_count = 0;
+    while reader.read_record(&mut record).map_err(ReadError::Csv)? {
+        for (index, _, cells) in &mut selected {
+            // Never out of range: the reader rejects rows shorter than the header.
+            cells.push(record.get(*index).and_then(raw_cell));
+        }
+        row_count += 1;
+    }
+
+    let columns = selected
+        .into_iter()
+        .map(|(index, name, cells)| {
+            let order = options.date_order(index);
+            let (data, conflicts) = match options.column_type(index) {
+                // Converted directly: `type_column` would also infer the type.
+                Some(to) => {
+                    let (data, conflicts, _) = convert_column(&cells, to, order);
+                    (data, conflicts)
+                }
+                None => {
+                    let (data, typing) = type_column(cells, None, order);
+                    (data, typing.conflicts)
+                }
+            };
+            (Column { name, data }, conflicts)
+        })
+        .collect();
+    Ok(QueryResult::new(columns, row_count))
 }
 
 /// Infers the type of one column's raw cells and, if a type or an order that
@@ -554,5 +654,212 @@ mod tests {
                 value: "31/01/2024".into()
             }]
         );
+    }
+
+    /// Reads the columns of `input` at `positions` with types and date orders chosen.
+    fn query(
+        input: impl AsRef<[u8]>,
+        positions: &[usize],
+        column_types: &[Option<DataType>],
+        date_orders: &[Option<DateOrder>],
+    ) -> Result<QueryResult, EngineError> {
+        let options = ImportOptions {
+            column_types: column_types.to_vec(),
+            date_orders: date_orders.to_vec(),
+        };
+        let query = Query {
+            columns: positions.to_vec(),
+        };
+        read_columns(input.as_ref(), &options, &query)
+            .map_err(|e| e.into_engine_error(Path::new("t.csv")))
+    }
+
+    #[test]
+    fn query_returns_columns_in_the_requested_order() {
+        // The first two columns share a name but not a type.
+        let types = [
+            Some(DataType::Text),
+            Some(DataType::Integer),
+            Some(DataType::Float),
+        ];
+        let result = query(CODES, &[2, 1, 0, 2], &types, &[]).unwrap();
+        let found: Vec<_> = result
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("amount", DataType::Float),
+                ("code", DataType::Integer),
+                ("code", DataType::Text),
+                ("amount", DataType::Float),
+            ]
+        );
+        assert_eq!(
+            result.columns[1].values,
+            ColumnData::Integer(vec![Some(7), None])
+        );
+        assert_eq!(result.columns[2].values, text(&[Some("007"), Some("012")]));
+        assert_eq!(result.columns[0], result.columns[3]);
+        assert_eq!(result.row_count, 2);
+    }
+
+    #[test]
+    fn query_reads_rows_past_the_preview_and_keeps_the_chosen_type() {
+        let rows = crate::PREVIEW_ROW_LIMIT + 50;
+        let mut input = "a\n".to_owned() + &"1\n".repeat(rows);
+        input.push_str("1.5\n2\n");
+        let result = query(&input, &[0], &[Some(DataType::Integer)], &[]).unwrap();
+        assert_eq!(result.row_count, rows + 2);
+
+        let column = &result.columns[0];
+        let mut expected = vec![Some(1); rows];
+        expected.extend([None, Some(2)]);
+        assert_eq!(column.values, ColumnData::Integer(expected));
+        assert_eq!(column.conflict_count, 1);
+        assert_eq!(
+            column.conflict_examples,
+            [Conflict {
+                row: rows,
+                value: "1.5".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn query_counts_all_conflicts_but_lists_the_first_few() {
+        // Row 0 fits and row 1 is empty, so the conflicts start at row 2.
+        let input = "a,b\n1,\n,\nc2,\nc3,\nc4,\n5,\nc6,\nc7,\nc8,\nc9,\n";
+        let result = query(input, &[0], &[Some(DataType::Integer)], &[]).unwrap();
+        let column = &result.columns[0];
+        assert_eq!(column.conflict_count, 7);
+        let expected = [2, 3, 4, 6, 7].map(|row| Conflict {
+            row,
+            value: format!("c{row}"),
+        });
+        assert_eq!(column.conflict_examples, expected);
+        assert_eq!(column.values.len(), 10);
+    }
+
+    #[test]
+    fn query_applies_the_date_order_by_position() {
+        let result = query(
+            DATES,
+            &[1, 0],
+            &[Some(DataType::Date), Some(DataType::Date)],
+            &[Some(DateOrder::DayFirst), Some(DateOrder::MonthFirst)],
+        )
+        .unwrap();
+        let first = |i: usize| result.columns[i].values.display()[0].clone();
+        assert_eq!(first(0).as_deref(), Some("2024-05-01"));
+        assert_eq!(first(1).as_deref(), Some("2024-01-05"));
+    }
+
+    #[test]
+    fn query_without_a_type_infers_from_all_rows() {
+        let result = query("a\n1\n2\nx\n", &[0], &[], &[]).unwrap();
+        let column = &result.columns[0];
+        assert_eq!(column.values, text(&[Some("1"), Some("2"), Some("x")]));
+        assert_eq!(column.conflict_count, 0);
+    }
+
+    #[test]
+    fn query_past_the_last_column_fails_before_reading_rows() {
+        // The row is malformed, but the position is checked first.
+        let err = query("a,b\n1\n", &[0, 2], &[], &[]).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                EngineError::ColumnNotFound {
+                    index: 2,
+                    column_count: 2
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn query_for_no_columns_still_counts_rows() {
+        let result = query("a\n1\n2\n", &[], &[], &[]).unwrap();
+        assert!(result.columns.is_empty());
+        assert_eq!(result.row_count, 2);
+    }
+
+    #[test]
+    fn query_on_header_only_file_gives_empty_columns_of_the_chosen_type() {
+        let types = [Some(DataType::Float), Some(DataType::Date)];
+        let result = query("a,b\n", &[1, 0], &types, &[]).unwrap();
+        assert_eq!(result.columns[0].values, ColumnData::Date(Vec::new()));
+        assert_eq!(result.columns[1].values, ColumnData::Float(Vec::new()));
+        assert_eq!(result.row_count, 0);
+    }
+
+    #[test]
+    fn query_succeeds_when_every_value_conflicts() {
+        let result = query("a\nx\ny\n", &[0], &[Some(DataType::Float)], &[]).unwrap();
+        assert_eq!(
+            result.columns[0].values,
+            ColumnData::Float(vec![None, None])
+        );
+        assert_eq!(result.columns[0].conflict_count, 2);
+    }
+
+    #[test]
+    fn query_reports_bad_rows_anywhere() {
+        // Past the preview, and in the column that is not requested.
+        let rows = crate::PREVIEW_ROW_LIMIT + 50;
+        let good = "a,b\n".to_owned() + &"1,2\n".repeat(rows);
+        let bad_line = rows as u64 + 2;
+
+        let err = query(good.clone() + "1\n", &[0], &[], &[]).unwrap_err();
+        assert!(
+            matches!(err, EngineError::Parse { line: Some(line), .. } if line == bad_line),
+            "{err:?}"
+        );
+
+        let mut input = good.into_bytes();
+        input.extend(b"1,\xff\n");
+        let err = query(input, &[0], &[], &[]).unwrap_err();
+        assert!(
+            matches!(err, EngineError::InvalidUtf8 { line: Some(line) } if line == bad_line),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn query_reports_empty_and_missing_files() {
+        assert!(matches!(
+            query("", &[0], &[], &[]),
+            Err(EngineError::EmptyFile { .. })
+        ));
+        let missing = query_file(
+            Path::new("definitely/missing/file.csv"),
+            &ImportOptions::default(),
+            &Query::default(),
+        );
+        assert!(matches!(missing, Err(EngineError::NotFound { .. })));
+    }
+
+    #[test]
+    fn query_and_preview_agree() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.csv");
+        let preview = preview_file(&path, 100, &ImportOptions::default()).unwrap();
+        assert!(!preview.truncated);
+        // As the app does: query with the types the preview settled on.
+        let options = ImportOptions {
+            column_types: preview.columns.iter().map(|c| Some(c.data_type)).collect(),
+            ..ImportOptions::default()
+        };
+        let columns = (0..preview.columns.len()).collect();
+        let result = query_file(&path, &options, &Query { columns }).unwrap();
+        assert_eq!(result.columns.len(), preview.columns.len());
+        for (queried, previewed) in result.columns.iter().zip(&preview.columns) {
+            assert_eq!(queried.name, previewed.name);
+            assert_eq!(queried.data_type, previewed.data_type);
+            assert_eq!(queried.values.display(), previewed.values);
+        }
     }
 }

@@ -5,7 +5,7 @@
 //! an integer. An empty cell is null, which is stored as [`None`].
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// The type of a column's values.
 ///
@@ -35,6 +35,20 @@ pub enum DataType {
 ///
 /// `None` is a null value. A `Text` column never holds `Some("")`: an empty
 /// cell is always `None`.
+///
+/// Serialized as a plain array, without the type: booleans and numbers as such,
+/// text as strings, dates and timestamps as the strings
+/// [`display`](Self::display) gives, and nulls as `null`. JavaScript reads JSON
+/// numbers as 64-bit floats, so there integers beyond ±2^53 lose precision.
+///
+/// # Examples
+///
+/// ```
+/// use minibi_engine::ColumnData;
+///
+/// let column = ColumnData::Float(vec![Some(10.5), None]);
+/// assert_eq!(serde_json::to_string(&column).unwrap(), "[10.5,null]");
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColumnData {
     /// Boolean values.
@@ -140,6 +154,18 @@ impl ColumnData {
             Self::Date(v) => format(v),
             Self::Timestamp(v) => format(v),
             Self::Text(v) => v.clone(),
+        }
+    }
+}
+
+impl Serialize for ColumnData {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Boolean(v) => v.serialize(serializer),
+            Self::Integer(v) => v.serialize(serializer),
+            Self::Float(v) => v.serialize(serializer),
+            Self::Date(_) | Self::Timestamp(_) => self.display().serialize(serializer),
+            Self::Text(v) => v.serialize(serializer),
         }
     }
 }

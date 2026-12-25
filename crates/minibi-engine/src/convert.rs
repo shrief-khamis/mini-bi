@@ -36,8 +36,8 @@ use crate::types::{
 /// no difference to the values. Other types ignore `chosen`.
 ///
 /// This is the conversion for user-chosen types and orders. The preview uses it on the
-/// rows it reads, and loading a whole source is meant to reuse it unchanged,
-/// so that the preview and the loaded data agree.
+/// rows it reads and queries use it on whole columns, so that the preview and
+/// the query results agree.
 pub(crate) fn convert_column(
     raw: &[Option<String>],
     to: DataType,

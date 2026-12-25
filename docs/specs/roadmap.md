@@ -7,7 +7,7 @@ This document describes the order in which miniBI is built. It is a living docum
 - **Vertical slices.** Each stage cuts through every layer (source, table, query, IPC, UI) and ends with the app running and doing something new. No layer is built in isolation ahead of its use.
 - **Abstractions follow real cases.** A shared abstraction is introduced when a second concrete case needs it, not in anticipation of one.
 - **The query boundary.** The desktop shell and frontend talk to the engine only through a declarative query. They never access loaded tables directly, so the query executor can change without affecting the layers above it.
-- **Only query results cross IPC.** Full tables stay in the engine.
+- **Only import previews and query results cross IPC.** A query result holds just the columns the query asked for. Files are read when they are queried, not kept loaded.
 - **Every stage ends tested.** New engine behaviour comes with tests before the stage is considered done.
 
 ## Stages
@@ -33,12 +33,15 @@ The import preview shows inferred column types, and the user can override them.
 
 ### 3. First query and chart
 
-Group by one column, aggregate another (sum, count), and display the result as a bar chart.
+Run the first query and display two numeric columns of a file as a scatter plot. Built in five steps:
 
-- Declarative `Query` and `QueryResult` types.
-- Query executor for group-by and basic aggregations.
-- Dataset registry in the desktop shell (dataset ID to loaded table).
-- Frontend chart adapter translating miniBI's own chart spec into the charting library's configuration.
+1. Import handoff and home screen: the import window passes the dataset's description to the main window.
+2. Query path: declarative `Query` and `QueryResult` types, returning the selected columns in full.
+3. Chart definitions and configuration panel: miniBI's own chart spec, and the UI to edit it.
+4. Plotly adapter: translates the chart spec and a query result into Plotly's configuration.
+5. Changing the import settings of a dataset after it was imported.
+
+Then group by one column, aggregate another (sum, count), and display the result as a bar chart.
 
 ### 4. Filters and cross-filtering
 
@@ -46,13 +49,14 @@ Selecting a value in one chart filters the other charts on the dashboard.
 
 - Filter expressions as part of `Query`.
 - Shared filter state in the frontend, applied to every chart's query.
+- Reconsider a dataset registry in the desktop shell (dataset ID to loaded table) once several charts share a dataset. Until then, every query reads the file again.
 
 ### 5. Import selection
 
 Choose which columns and which row range to load before loading.
 
 - `ImportOptions` extended with column and row selection.
-- Selection applied while reading, not after loading.
+- Selection applied while reading, not after loading. Queries already read only the columns they need, so column selection here is about what the user sees and can choose from.
 
 ### 6. Parquet
 

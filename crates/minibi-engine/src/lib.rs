@@ -7,6 +7,7 @@ mod dates;
 mod error;
 mod infer;
 mod options;
+mod query;
 mod source;
 mod table;
 mod types;
@@ -14,6 +15,7 @@ mod types;
 pub use dates::DateOrder;
 pub use error::EngineError;
 pub use options::ImportOptions;
+pub use query::{CONFLICT_EXAMPLE_LIMIT, Query, QueryResult, ResultColumn};
 pub use source::SourceSpec;
 pub use table::{Column, Conflict, DateOrderInfo, Preview, PreviewColumn, Table};
 pub use types::{ColumnData, DataType};
@@ -122,5 +124,78 @@ pub fn preview(
 ) -> Result<Preview, EngineError> {
     match spec {
         SourceSpec::Csv { path } => source::csv::preview_file(path, max_rows, options),
+    }
+}
+
+/// Reads the columns a [`Query`] asks for from every row of a source.
+///
+/// Each column is read as its type and date order in `options`, never as a newly
+/// inferred type, so pass the final settings of the import. A value that does
+/// not fit becomes null and is counted in [`ResultColumn::conflict_count`]; an
+/// empty cell is null but not counted. A column without a type in `options` has
+/// it inferred from all rows, as [`preview`] does from the first ones.
+///
+/// Nulls stay in place, so the returned columns line up row by row. Nothing is
+/// cached: the source is read again on every call.
+///
+/// # Errors
+///
+/// - [`EngineError::NotFound`] if the file does not exist.
+/// - [`EngineError::Io`] if it cannot be opened or read.
+/// - [`EngineError::EmptyFile`] if it has no header row.
+/// - [`EngineError::ColumnNotFound`] if the query asks for a position past the last column.
+/// - [`EngineError::Parse`] if any row has a different number of fields than the header.
+/// - [`EngineError::InvalidUtf8`] if any part of the file is not valid UTF-8, even
+///   in a column that was not asked for.
+///
+/// # Examples
+///
+/// ```
+/// use minibi_engine::{
+///     run_query, ColumnData, Conflict, DataType, ImportOptions, Query, SourceSpec,
+/// };
+///
+/// let path = std::env::temp_dir().join("minibi_run_query_doctest.csv");
+/// std::fs::write(&path, "id,city,amount\n1,Cairo,10.5\n2,Aswan,N/A\n3,,7\n").unwrap();
+///
+/// let spec = SourceSpec::from_path(&path).unwrap();
+/// let options = ImportOptions {
+///     column_types: vec![Some(DataType::Integer), Some(DataType::Text), Some(DataType::Float)],
+///     ..ImportOptions::default()
+/// };
+/// let result = run_query(&spec, &options, &Query { columns: vec![2, 0] }).unwrap();
+/// assert_eq!(result.row_count, 3);
+///
+/// let amount = &result.columns[0];
+/// assert_eq!(amount.name, "amount");
+/// assert_eq!(amount.values, ColumnData::Float(vec![Some(10.5), None, Some(7.0)]));
+/// assert_eq!(amount.conflict_count, 1);
+/// assert_eq!(amount.conflict_examples, [Conflict { row: 1, value: "N/A".into() }]);
+///
+/// let id = &result.columns[1];
+/// assert_eq!(id.values, ColumnData::Integer(vec![Some(1), Some(2), Some(3)]));
+/// # std::fs::remove_file(&path).unwrap();
+/// ```
+///
+/// Asking for a column that does not exist:
+///
+/// ```
+/// use minibi_engine::{run_query, EngineError, ImportOptions, Query, SourceSpec};
+///
+/// let path = std::env::temp_dir().join("minibi_run_query_missing_column_doctest.csv");
+/// std::fs::write(&path, "id\n1\n").unwrap();
+///
+/// let spec = SourceSpec::from_path(&path).unwrap();
+/// let result = run_query(&spec, &ImportOptions::default(), &Query { columns: vec![4] });
+/// assert!(matches!(result, Err(EngineError::ColumnNotFound { index: 4, column_count: 1 })));
+/// # std::fs::remove_file(&path).unwrap();
+/// ```
+pub fn run_query(
+    spec: &SourceSpec,
+    options: &ImportOptions,
+    query: &Query,
+) -> Result<QueryResult, EngineError> {
+    match spec {
+        SourceSpec::Csv { path } => source::csv::query_file(path, options, query),
     }
 }

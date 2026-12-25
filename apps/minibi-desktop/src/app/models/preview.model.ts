@@ -74,6 +74,7 @@ export const CommandErrorKindSchema = z.enum([
   "emptyFile",
   "parse",
   "invalidUtf8",
+  "columnNotFound",
 ]);
 
 /** Error payload of a failed command. `message` is meant for the user. */
@@ -83,7 +84,7 @@ export const CommandErrorSchema = z.object({
 });
 
 /**
- * Options sent with `preview_file`. Mirrors the engine's `ImportOptions`.
+ * Options sent with `preview_file` and `run_query`. Mirrors the engine's `ImportOptions`.
  *
  * `columnTypes[i]` is the type chosen for column `i`; `null`, or an index past
  * the end, keeps the inferred type. `dateOrders[i]` is the day and month order

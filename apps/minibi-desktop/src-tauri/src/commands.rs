@@ -1,12 +1,15 @@
 //! Tauri commands: convert arguments, call the engine, convert results and errors.
 
-use minibi_engine::{EngineError, ImportOptions, PREVIEW_ROW_LIMIT, Preview, SourceSpec};
+use minibi_engine::{
+    EngineError, ImportOptions, PREVIEW_ROW_LIMIT, Preview, Query, QueryResult, SourceSpec,
+};
 use serde::Serialize;
 
 /// Error sent to the frontend when a command fails.
 ///
 /// `kind` is part of the frontend contract: one of `notFound`, `io`,
-/// `unsupportedFormat`, `emptyFile`, `parse`, `invalidUtf8`.
+/// `unsupportedFormat`, `emptyFile`, `parse`, `invalidUtf8`,
+/// `columnNotFound`.
 #[derive(Debug, Serialize)]
 pub struct CommandError {
     /// Machine-readable error category.
@@ -24,6 +27,7 @@ impl From<EngineError> for CommandError {
             EngineError::EmptyFile { .. } => "emptyFile",
             EngineError::Parse { .. } => "parse",
             EngineError::InvalidUtf8 { .. } => "invalidUtf8",
+            EngineError::ColumnNotFound { .. } => "columnNotFound",
         };
         Self {
             kind,
@@ -48,6 +52,29 @@ impl From<EngineError> for CommandError {
 pub async fn preview_file(path: String, options: ImportOptions) -> Result<Preview, CommandError> {
     let spec = SourceSpec::from_path(path)?;
     Ok(minibi_engine::preview(&spec, PREVIEW_ROW_LIMIT, &options)?)
+}
+
+/// Reads the columns `query` asks for from every row of the file at `path`, with
+/// the column types and date orders in `options`.
+///
+/// The frontend calls it as
+/// `invoke("run_query", { path, options: { columnTypes: [...], dateOrders: [...] }, query: { columns: [...] } })`;
+/// `options` and `query` are deserialized by their camelCase serde names.
+///
+/// Async so the read does not block the main thread.
+///
+/// # Errors
+///
+/// Returns a [`CommandError`] if the format is unsupported, the file cannot be
+/// read, or it does not have one of the columns.
+#[tauri::command]
+pub async fn run_query(
+    path: String,
+    options: ImportOptions,
+    query: Query,
+) -> Result<QueryResult, CommandError> {
+    let spec = SourceSpec::from_path(path)?;
+    Ok(minibi_engine::run_query(&spec, &options, &query)?)
 }
 
 #[cfg(test)]
@@ -78,6 +105,13 @@ mod tests {
                 "parse",
             ),
             (EngineError::InvalidUtf8 { line: None }, "invalidUtf8"),
+            (
+                EngineError::ColumnNotFound {
+                    index: 4,
+                    column_count: 3,
+                },
+                "columnNotFound",
+            ),
         ];
         for (err, kind) in cases {
             let message = err.to_string();

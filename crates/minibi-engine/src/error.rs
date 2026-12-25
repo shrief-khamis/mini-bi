@@ -54,6 +54,26 @@ pub enum EngineError {
         /// 1-based line number of the offending record, when known.
         line: Option<u64>,
     },
+
+    /// A query asked for a column past the last one. The message counts
+    /// columns from 1.
+    #[error(
+        "Column {} does not exist: the file has {}. It may have changed since it was imported.",
+        index.saturating_add(1),
+        columns(*column_count)
+    )]
+    ColumnNotFound {
+        /// Position asked for, from 0.
+        index: usize,
+        /// Number of columns in the file.
+        column_count: usize,
+    },
+}
+
+/// Formats a number of columns, such as `"1 column"` or `"3 columns"`.
+fn columns(count: usize) -> String {
+    let noun = if count == 1 { "column" } else { "columns" };
+    format!("{count} {noun}")
 }
 
 /// Formats an optional line number as `" at line N"`, or nothing.
@@ -78,5 +98,24 @@ mod tests {
     fn utf8_message_omits_line_when_unknown() {
         let err = EngineError::InvalidUtf8 { line: None };
         assert_eq!(err.to_string(), "The file is not valid UTF-8");
+    }
+
+    #[test]
+    fn column_message_counts_from_one() {
+        let message = |index, column_count| {
+            EngineError::ColumnNotFound {
+                index,
+                column_count,
+            }
+            .to_string()
+        };
+        assert_eq!(
+            message(4, 3),
+            "Column 5 does not exist: the file has 3 columns. \
+             It may have changed since it was imported."
+        );
+        assert!(message(1, 1).contains("the file has 1 column."));
+        // Must not overflow: the position comes from outside the engine.
+        assert!(message(usize::MAX, 1).starts_with("Column "));
     }
 }
