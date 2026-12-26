@@ -117,19 +117,36 @@ export interface ChartTitleControl {
   placeholder: string;
 }
 
-/** Title of one field, as shown in the result area. */
-export interface ChartFieldView {
-  key: ChartFieldKey;
-  /** Text shown, e.g. `X axis`. */
-  label: string;
+/** One axis of a {@link ScatterDrawing}, with the values of its column. */
+export interface NumericAxis {
+  /** Plain text, never markup. */
   title: string;
+  /** Integers and floats are shown with different precision. */
+  dataType: "integer" | "float";
+  /** One value per row. A row with a `null` on any axis is not drawn. */
+  values: readonly (number | null)[];
 }
 
-/** The current chart, ready to show in the result area. */
-export interface ChartView {
+/** A scatter plot, ready to draw. The values of the axes line up row by row. */
+export interface ScatterDrawing {
+  type: "scatter";
+  /** Plain text, never markup. */
   title: string;
-  fields: ChartFieldView[];
-  /** E.g. `198 of 200 rows can be drawn`. */
+  x: NumericAxis;
+  y: NumericAxis;
+}
+
+/**
+ * Everything needed to draw a chart. Becomes a union, told apart by `type`,
+ * when there are more chart types.
+ */
+export type ChartDrawing = ScatterDrawing;
+
+/** What is shown around the drawing of the current chart. */
+export interface ChartView {
+  /** Title in effect, used as the accessible name of the plot. */
+  title: string;
+  /** E.g. `Showing 198 of 200 rows`. */
   summary: string;
   /** What the chart leaves out and why. Empty if nothing was lost. */
   warnings: string[];

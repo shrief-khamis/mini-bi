@@ -3,16 +3,19 @@ import { computed, inject, Injectable, linkedSignal, WritableSignal } from "@ang
 import {
   Chart,
   ChartDefinition,
+  ChartDrawing,
   ChartPanel,
   ChartSpec,
   ChartType,
   ChartView,
+  NumericAxis,
 } from "../models/chart.model";
 import { ColumnItem } from "../models/dataset.model";
 import { QueryResult, ResultColumn } from "../models/query.model";
 import { CHART_DEFINITIONS, effectiveTitles } from "./chart-definitions";
 import { DatasetService } from "./dataset.service";
 import { EngineService } from "./engine.service";
+import { shorten } from "./text";
 
 /** Longest conflict example shown in full, in characters. */
 const EXAMPLE_LENGTH = 40;
@@ -45,7 +48,18 @@ export class ChartService {
   /** Message for the last failed attempt to create a chart, or `null`. */
   readonly error = this.errorState.asReadonly();
 
-  /** The current chart's titles, row count and warnings for display, or `null`. */
+  /**
+   * What to draw for the current chart, or `null` if there is no chart or none
+   * of its rows can be drawn.
+   */
+  readonly drawing = computed<ChartDrawing | null>(() => {
+    const chart = this.chartState();
+    return chart === null || drawableRowCount(chart.result) === 0
+      ? null
+      : chartDrawing(chart, this.datasets.columnItems());
+  });
+
+  /** The current chart's title, row count and warnings for display, or `null`. */
   readonly view = computed<ChartView | null>(() => {
     const chart = this.chartState();
     return chart === null ? null : chartView(chart, this.datasets.columnItems());
@@ -126,15 +140,40 @@ function fieldColumns(spec: ChartSpec): number[] {
   return CHART_DEFINITIONS[spec.type].fields.map(({ key }) => spec.fields[key].column);
 }
 
+/** What to draw for `chart`. `columns` are the dataset's, in file order. */
+function chartDrawing({ spec, result }: Chart, columns: ColumnItem[]): ChartDrawing {
+  const titles = effectiveTitles(spec, columns);
+  // In the order of the definition's fields.
+  const [x, y] = result.columns;
+  return {
+    type: spec.type,
+    title: titles.chart,
+    x: numericAxis(titles.fields.x, x),
+    y: numericAxis(titles.fields.y, y),
+  };
+}
+
+/**
+ * The axis for `column`, sharing its values rather than copying them.
+ *
+ * Throws if the column is not numeric. That can't happen: the chart definitions
+ * only accept integer and float columns, and the engine returns every column
+ * with the type it was asked for. The compiler can't know either.
+ */
+function numericAxis(title: string, column: ResultColumn): NumericAxis {
+  if (column.dataType !== "integer" && column.dataType !== "float") {
+    throw new Error(`Cannot use a ${column.dataType} column for a numeric axis.`);
+  }
+  return { title, dataType: column.dataType, values: column.values };
+}
+
 /** Display of `chart`. `columns` are the dataset's, in file order. */
 function chartView({ spec, result }: Chart, columns: ColumnItem[]): ChartView {
   const definition = CHART_DEFINITIONS[spec.type];
-  const titles = effectiveTitles(spec, columns);
   const drawable = drawableRowCount(result);
   return {
-    title: titles.chart,
-    fields: definition.fields.map(({ key, label }) => ({ key, label, title: titles.fields[key] })),
-    summary: `${drawable} of ${result.rowCount} ${result.rowCount === 1 ? "row" : "rows"} can be drawn`,
+    title: effectiveTitles(spec, columns).chart,
+    summary: `Showing ${drawable} of ${result.rowCount} ${result.rowCount === 1 ? "row" : "rows"}`,
     warnings: warnings(definition, spec, result, columns, result.rowCount - drawable),
   };
 }
@@ -188,17 +227,10 @@ function conflictMessage(column: ResultColumn, label: string): string {
       ? `1 value in ${label} is not a valid ${dataType} and was read as null`
       : `${conflictCount} values in ${label} are not a valid ${dataType} and were read as null`;
   // The same text often repeats, e.g. "N/A".
-  const examples = new Set(conflictExamples.map(({ value }) => `"${shorten(value)}"`));
+  const examples = new Set(
+    conflictExamples.map(({ value }) => `"${shorten(value, EXAMPLE_LENGTH)}"`),
+  );
   return examples.size === 0
     ? `${problem}.`
     : `${problem}, for example ${LIST_FORMAT.format(examples)}.`;
-}
-
-/** `text`, cut to about {@link EXAMPLE_LENGTH} characters. */
-function shorten(text: string): string {
-  // Split by code point, so an emoji is never cut in half.
-  const characters = Array.from(text);
-  return characters.length <= EXAMPLE_LENGTH
-    ? text
-    : `${characters.slice(0, EXAMPLE_LENGTH).join("")}…`;
 }

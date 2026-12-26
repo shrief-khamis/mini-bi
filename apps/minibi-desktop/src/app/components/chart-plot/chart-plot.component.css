@@ -1,0 +1,15 @@
+:host {
+  display: grid;
+  position: relative;
+}
+
+/* Out of the flow, so the drawn chart never keeps the component from shrinking. */
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+p {
+  margin: auto;
+  color: var(--color-warning);
+}

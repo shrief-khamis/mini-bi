@@ -5,26 +5,21 @@
 @if (loading()) {
   <p class="placeholder" role="status">Reading data…</p>
 } @else if (view(); as chart) {
-  <section aria-labelledby="chart-title">
-    <h2 id="chart-title">{{ chart.title }}</h2>
-    <dl>
-      @for (field of chart.fields; track field.key) {
-        <div>
-          <dt>{{ field.label }}</dt>
-          <dd>{{ field.title }}</dd>
-        </div>
+  @if (drawing(); as drawing) {
+    <app-chart-plot [drawing]="drawing" [attr.aria-label]="chart.title" />
+  } @else {
+    <p class="placeholder">
+      There is nothing to draw: no row has a value in every chosen column.
+    </p>
+  }
+  <p>{{ chart.summary }}</p>
+  @if (chart.warnings.length > 0) {
+    <ul class="warnings">
+      @for (warning of chart.warnings; track $index) {
+        <li>{{ warning }}</li>
       }
-    </dl>
-    <p>{{ chart.summary }}</p>
-    @if (chart.warnings.length > 0) {
-      <ul class="warnings">
-        @for (warning of chart.warnings; track $index) {
-          <li>{{ warning }}</li>
-        }
-      </ul>
-    }
-    <p class="muted">Drawing the chart is not available yet.</p>
-  </section>
+    </ul>
+  }
 } @else if (error() === null) {
   <p class="placeholder">No chart yet. Choose a chart type to start.</p>
 }

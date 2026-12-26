@@ -2,19 +2,22 @@
 :host {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
   padding: 16px;
   overflow-y: auto;
-  /* Titles and examples come from the file and can be long without spaces. */
+  /* Examples come from the file and can be long without spaces. */
   overflow-wrap: anywhere;
 }
 
+/* The plot takes the space left by the text, and the area scrolls below its minimum. */
+app-chart-plot {
+  flex: 1 0 320px;
+}
+
 p,
-h2,
-dl,
-dd,
 ul {
+  flex: none;
   margin: 0;
 }
 
@@ -25,31 +28,6 @@ ul {
   text-align: center;
 }
 
-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-h2 {
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-
-dl div {
-  display: flex;
-  gap: 8px;
-}
-
-dt {
-  flex: none;
-  color: var(--color-text-muted);
-}
-
-dd {
-  min-width: 0;
-}
-
 .warnings {
   padding-left: 18px;
 }
@@ -57,8 +35,4 @@ dd {
 .error,
 .warnings {
   color: var(--color-warning);
-}
-
-.muted {
-  color: var(--color-text-muted);
 }
